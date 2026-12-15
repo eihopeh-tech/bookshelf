@@ -105,6 +105,13 @@
   .tools textarea{min-height:64px;margin-top:4px}
   .match{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #e3d6c3;border-radius:10px;padding:8px;margin:6px 0;font:inherit;color:inherit}
   .match img,.match .noimg,.match .cover{width:40px;height:58px;object-fit:cover;border-radius:4px;background:#eee;flex:none}
+  .steps{margin:8px 0 6px 18px;padding:0}.steps li{margin:3px 0}
+  .steprow{padding:10px 0;border-bottom:1px solid #eee3d3}
+  table.kv{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
+  table.kv th{text-align:left;color:#7a6a58;font-weight:500;padding:5px 8px 5px 0;width:34%;vertical-align:top}
+  table.kv td{padding:5px 0;border-bottom:1px solid #f0e6d8}
+  .tag.found{background:#e3f1e0;color:#2d6a2a}
+  details.tools summary{font-weight:600;cursor:pointer}
 </style>
 </head>
 <body>
@@ -382,25 +389,209 @@ function parseLookup(text) {
     year: String(d.year || '').replace(/[^0-9]/g, '').slice(0, 4), pages: String(d.pages || '').replace(/[^0-9]/g, ''),
     language: d.language || '', subjects: list(d.subjects), description: d.description || '', source: d.source_url || '' };
 }
-async function fromPuter(isbn) {
+async function fromPuter(isbn, stage) {
   if (!puterWanted() || !(await puterSignedIn())) return null;   // never pop up a sign-in window in the background
   let last = null;
   for (const opt of PUTER_MODELS) {
     try {
-      const r = await withTimeout(puter.ai.chat(lookupPrompt(isbn), opt), 90000);
+      const r = await withTimeout(puter.ai.chat(stage ? stagePrompt(isbn, stage) : lookupPrompt(isbn), opt), 90000);
       const c = r && r.message && r.message.content;
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => x.text || '').join('\n') : String(r || '');
-      return parseLookup(text);
+      return parseLookup(text) || false;
     } catch (e) { last = e; }
   }
   throw new Error('Web search failed: ' + errText(last));
 }
-const webSearchOn = () => !!getKey() || puterWanted();
+/* ---------- Step-by-step web search: Google first, then Amazon. Asks before searching and before saving. ---------- */
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+function getGemini() { try { return localStorage.getItem('geminiKey') || ''; } catch (_) { return ''; } }
+const searchReady = () => !!getGemini() || puterWanted() || !!getKey();
+const webSearchOn = searchReady;
+const STAGE_LABEL = { google: 'Google search', amazon: 'Amazon' };
+function stagePrompt(isbn, stage) {
+  const i10 = to10(isbn);
+  const where = stage === 'amazon'
+    ? `Look only on Amazon (amazon.in first, then amazon.com), for example with the searches: site:amazon.in ${isbn}${i10 ? `, site:amazon.in ${i10}` : ''}. Use only an Amazon product page.`
+    : `Search Google for "${isbn}"${i10 ? ` and for "${i10}"` : ''} and read the results: Google Books, publisher sites, Indian booksellers and library catalogues.`;
+  return `Find the printed book with ISBN ${isbn}${i10 ? ` (ISBN-10 ${i10})` : ''}. ${where}
+Only report a book if a page you found explicitly lists this exact ISBN. Do not guess. Take the title, author, publisher, year and pages from that page.
+Reply with ONLY one JSON object, no other text:
+{"found": true|false, "title": "", "subtitle": "", "authors": [""], "publisher": "", "year": "", "pages": "", "language": "", "subjects": [""], "description": "one or two sentences in your own words", "source_url": ""}`;
+}
+let gemStart = 0;
+async function fromGemini(isbn, stage) {           // Gemini with Grounding with Google Search = a real Google search
+  const key = getGemini(); if (!key) return null;
+  let last = null;
+  for (const model of GEMINI_MODELS.slice(gemStart)) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 70000);
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: stagePrompt(isbn, stage) }] }], tools: [{ google_search: {} }] })
+      });
+      if (!r.ok) {
+        let m = 'Google search failed (' + r.status + ')';
+        try { const e = await r.json(); if (e.error && e.error.message) m += ': ' + e.error.message; } catch (_) {}
+        last = new Error(m);
+        if (r.status === 404 || (r.status === 400 && !/key/i.test(m))) continue;   // model not available: try the next one
+        throw last;
+      }
+      gemStart = GEMINI_MODELS.indexOf(model);           // remember the model that works
+      const j = await r.json(), c = j.candidates && j.candidates[0];
+      const text = ((c && c.content && c.content.parts) || []).map(x => x.text || '').join('\n');
+      const d = parseLookup(text); if (!d) return false;
+      const web = ((c.groundingMetadata && c.groundingMetadata.groundingChunks) || []).map(x => x.web).filter(Boolean);
+      d.sources = web.slice(0, 4).map(w => ({ url: w.uri, title: w.title || '' }));
+      if (!d.source && web[0]) d.source = web[0].uri;
+      return d;
+    } catch (e) { last = e; if (e.name === 'AbortError') last = new Error('Google search timed out'); else if (!/Google search failed \((404|400)/.test(String(e.message))) throw e; }
+    finally { clearTimeout(t); }
+  }
+  throw last || new Error('Google search failed');
+}
+async function searchStage(isbn, stage) {
+  const errs = [];
+  for (const [name, fn] of [['Gemini', fromGemini], ['Puter', fromPuter], ['Claude', fromAI]]) {
+    try {
+      const d = await fn(isbn, stage);
+      if (d === null) continue;                          // this engine isn't set up
+      if (d && stage === 'amazon') d.onAmazon = /amazon\./i.test(d.source || '') || (d.sources || []).some(x => /amazon/i.test(x.title + ' ' + x.url));
+      return { data: d || null, engine: name };
+    } catch (e) { errs.push(errText(e)); }
+  }
+  return { data: null, err: errs.join(' · ') || 'No search service is set up.' };
+}
+const FIELDS_FOUND = [['title', 'Title'], ['subtitle', 'Subtitle'], ['authors', 'Author(s)'], ['publisher', 'Publisher'], ['year', 'Year'], ['pages', 'Pages'], ['language', 'Language'], ['subjects', 'Subjects']];
+const domainOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
+
+/* One-time setup shown inside the consent sheet and in Menu → Search settings */
+function setupHTML() {
+  return `<div class="tools"><div class="tl"><b>One-time setup.</b> To search Google automatically, the app needs a free Google Gemini API key (Gemini runs the Google search).</div>
+    <div class="row"><a class="btn light small" target="_blank" rel="noopener" href="https://aistudio.google.com/apikey">Get a free key ↗</a></div>
+    <input class="f" id="gKeyIn" type="password" placeholder="Paste the key (starts with AIza…)" autocomplete="off" value="${esc(getGemini())}">
+    <div class="row"><button type="button" class="btn light small" id="gKeySave">Save key</button>
+      <button type="button" class="btn light small" id="pSign">Or sign in with Puter (free)</button></div>
+    <div class="bsub" id="setupMsg"></div></div>`;
+}
+function wireSetup(onReady) {
+  if (!$('#gKeySave')) return;
+  $('#gKeySave').onclick = () => {
+    const k = $('#gKeyIn').value.trim();
+    try { k ? localStorage.setItem('geminiKey', k) : localStorage.removeItem('geminiKey'); } catch (_) {}
+    $('#setupMsg').textContent = k ? 'Key saved on this phone.' : 'Key removed.';
+    if (k && onReady) onReady();
+  };
+  loadPuter().catch(() => {});                    // load early so the sign-in window isn't blocked
+  $('#pSign').onclick = async () => {
+    try { const p = await loadPuter(); await p.auth.signIn(); if (!p.auth.isSignedIn()) throw new Error('not signed in'); }
+    catch (e) { $('#setupMsg').textContent = 'Puter sign-in did not finish: ' + errText(e); return; }
+    try { localStorage.setItem('puterOn', '1'); } catch (_) {}
+    $('#setupMsg').textContent = 'Signed in to Puter. (Puter searches the web, not Google itself.)';
+    if (onReady) onReady();
+  };
+}
+
+/* Consent before searching */
+function askWebSearch(b) {
+  const ready = searchReady();
+  openSheet(`<h2>Search Google and Amazon?</h2>
+    <div class="lead">ISBN ${esc(b.isbn)} isn't in the book catalogues. It is saved in your list as "Details pending".</div>
+    <ol class="steps"><li><b>Google search</b> for this ISBN.</li><li><b>Amazon</b>, only if Google finds nothing.</li></ol>
+    <div class="bsub">Only the ISBN is sent. Nothing is saved until you approve the details found.</div>
+    ${ready ? '' : setupHTML()}
+    <div class="actions"><button class="btn light small" id="wsNo">Not now</button>
+      <button class="btn primary small" id="wsYes" ${ready ? '' : 'disabled'}>Search</button></div>`);
+  $('#wsNo').onclick = () => { closeSheet(); toast('Kept as pending. You can search later from the book or the Menu.', 3500); };
+  $('#wsYes').onclick = () => runWebSearch(b.id);
+  wireSetup(() => { $('#wsYes').disabled = false; });
+}
+
+/* Search Google, then Amazon; show progress; then ask before saving */
+async function runWebSearch(id) {
+  const b = (await allBooks()).find(x => x.id === id); if (!b || !b.isbn) return;
+  const row = (st, html) => { const el = $('#st-' + st); if (el) el.innerHTML = html; };
+  openSheet(`<h2>Searching for ISBN ${esc(b.isbn)}</h2>
+    <div class="steprow" id="st-google"><span class="spin"></span>Step 1 of 2: Google search…</div>
+    <div class="steprow" id="st-amazon" style="opacity:.55">Step 2 of 2: Amazon (only if needed)</div>
+    <div class="actions"><button class="btn light small" id="stCancel">Run in background</button></div>`);
+  $('#stCancel').onclick = closeSheet;
+  running.add(id); render();
+  let found = null; const errs = [];
+  try {
+    for (const st of ['google', 'amazon']) {
+      if (st === 'amazon') { const el = $('#st-amazon'); if (el) el.style.opacity = 1; row('amazon', '<span class="spin"></span>Step 2 of 2: Amazon…'); }
+      const r = await searchStage(b.isbn, st);
+      if (r.data) { found = { ...r, stage: st }; row(st, `✓ ${STAGE_LABEL[st]}: found “${esc(r.data.title)}”`); break; }
+      if (r.err) errs.push(r.err);
+      row(st, `✗ ${STAGE_LABEL[st]}: ${r.err ? 'search failed' : 'nothing found'}`);
+    }
+  } finally { running.delete(id); }
+  const cur = (await allBooks()).find(x => x.id === id); if (!cur) return;
+  cur.webSearched = Date.now();
+  if (found) cur.proposal = { data: found.data, stage: found.stage, engine: found.engine, at: Date.now() };
+  await putBook(cur); await reload();
+  const visible = $('#sheetWrap').classList.contains('show') && $('#st-google');
+  if (found) { if (visible) showReview(cur); else toast(`Details found for ISBN ${cur.isbn}. Tap the book to review.`, 4000); return; }
+  const msg = errs.length ? 'The search could not run: ' + errs[0] : 'Not found on Google or Amazon either.';
+  if (!visible) return toast(msg, 4500);
+  openSheet(`<h2>No details found</h2><div class="notice${errs.length ? ' err' : ''}">${esc(msg)}</div>
+    <div class="lead">The book stays in your list as "Details pending". You can type the details from the cover.</div>
+    <div class="actions"><button class="btn light small" id="nfClose">Close</button><button class="btn primary small" id="nfEdit">Fill in by hand</button></div>`);
+  $('#nfClose').onclick = closeSheet;
+  $('#nfEdit').onclick = () => showForm(cur, { heading: 'Add book details' });
+}
+
+/* Consent after searching: review what was found, then save, edit or discard */
+function showReview(b) {
+  const p = b.proposal; if (!p) return showForm(b, { heading: 'Edit book' });
+  const d = p.data, where = p.stage === 'amazon' && !d.onAmazon ? 'a web search' : STAGE_LABEL[p.stage];
+  const srcs = [d.source ? { url: d.source, title: domainOf(d.source) } : null, ...(d.sources || [])].filter(x => x && x.url)
+    .filter((x, i, a) => a.findIndex(y => y.url === x.url || (y.title || domainOf(y.url)) === (x.title || domainOf(x.url))) === i).slice(0, 4);
+  const preview = { ...b, ...d, cover: d.cover || b.cover || `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false` };
+  openSheet(`<h2>Save these details?</h2>
+    <div class="lead">Found through <b>${esc(where)}</b>${p.engine ? ` (via ${esc(p.engine)})` : ''}. Nothing has been saved yet. Please check them against the book.</div>
+    <div class="preview">${coverHTML(preview)}<div style="min-width:0"><div class="btitle">${esc(d.title)}</div><div class="bauth">${esc(d.authors || '')}</div><div class="bsub">ISBN ${esc(b.isbn)}</div></div></div>
+    <table class="kv">${FIELDS_FOUND.filter(([k]) => d[k]).map(([k, l]) => `<tr><th>${l}</th><td>${esc(d[k])}</td></tr>`).join('')}</table>
+    ${d.description ? `<div class="desc">${esc(d.description)}</div>` : ''}
+    ${srcs.length ? `<div class="bsub">Source: ${srcs.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || domainOf(x.url) || 'link')}</a>`).join(' · ')}</div>` : ''}
+    <div class="actions"><button class="btn danger small" id="rvNo">Discard</button><button class="btn light small" id="rvEdit">Edit first</button>
+      <button class="btn primary small" id="rvYes">Save</button></div>`);
+  const merged = () => {
+    const out = { ...b };
+    for (const [k] of FIELDS_FOUND) if (d[k] && (!out[k] || (k === 'title' && isPlaceholder(out)))) out[k] = d[k];
+    if (d.description && !out.description) out.description = d.description;
+    if (!out.cover) out.cover = preview.cover;
+    out.pending = false; out.filledFrom = where; out.sourceUrl = srcs[0] ? srcs[0].url : '';
+    delete out.proposal; delete out.lookupError; out.updatedAt = Date.now();
+    return out;
+  };
+  $('#rvYes').onclick = async () => { const out = merged(); await saveBook(out); closeSheet(); toast(`Saved “${out.title}”`); };
+  $('#rvEdit').onclick = () => showForm(merged(), { heading: 'Edit before saving', isNew: false });
+  $('#rvNo').onclick = async () => { const cur = { ...b }; delete cur.proposal; await putBook(cur); await reload(); closeSheet(); toast('Discarded. The book stays pending.'); };
+}
+
+/* Many pending books at once (Menu): one consent, then each result is reviewed by tapping the book */
+async function runBatch(ids) {
+  let found = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const b = books.find(x => x.id === ids[i]); if (!b || !b.isbn) continue;
+    toast(`Searching ${i + 1} of ${ids.length}…`, 60000);
+    running.add(b.id); render();
+    let hit = null;
+    try { for (const st of ['google', 'amazon']) { const r = await searchStage(b.isbn, st); if (r.data) { hit = { ...r, stage: st }; break; } if (r.err && /key|quota|429|403|No search/i.test(r.err)) { i = ids.length; break; } } }
+    finally { running.delete(b.id); }
+    const cur = (await allBooks()).find(x => x.id === b.id); if (!cur) continue;
+    cur.webSearched = Date.now();
+    if (hit) { cur.proposal = { data: hit.data, stage: hit.stage, engine: hit.engine, at: Date.now() }; found++; }
+    await putBook(cur); await reload();
+  }
+  toast(found ? `Found details for ${found} book(s). Tap the books marked "Review details" to approve them.` : 'No new details found.', 5000);
+}
 
 /* Optional web search through the Claude API (only if the user adds a key in Menu → Web search). */
 const AI_MODEL = 'claude-haiku-5-5';
 function getKey() { try { return localStorage.getItem('aiKey') || ''; } catch (_) { return ''; } }
-async function fromAI(isbn) {
+async function fromAI(isbn, stage) {
   const key = getKey(); if (!key) return null;
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
@@ -410,8 +601,8 @@ async function fromAI(isbn) {
         'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
         model: AI_MODEL, max_tokens: 1500,
-        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }],
-        messages: [{ role: 'user', content: lookupPrompt(isbn) }]
+        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4, ...(stage === 'amazon' ? { allowed_domains: ['amazon.in', 'amazon.com'] } : {}) }],
+        messages: [{ role: 'user', content: stage ? stagePrompt(isbn, stage) : lookupPrompt(isbn) }]
       })
     });
     if (!r.ok) {
@@ -421,7 +612,7 @@ async function fromAI(isbn) {
     }
     const j = await r.json();
     const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
-    return parseLookup(text);
+    return parseLookup(text) || false;
   } finally { clearTimeout(t); }
 }
 
@@ -476,8 +667,6 @@ async function deepLookup(id, manual) {
     let data = null, via = '', err = '';
     const res = await lookup(b0.isbn);
     if (res.found && res.complete) { data = res.data; via = 'databases'; }
-    if (!data) { try { const ai = await fromPuter(b0.isbn); if (ai) { data = ai; via = 'web search'; } } catch (e) { err = errText(e); } }
-    if (!data && getKey()) { try { const ai = await fromAI(b0.isbn); if (ai) { data = ai; via = 'web search'; err = ''; } } catch (e) { err = errText(e); } }
     const b = (await allBooks()).find(x => x.id === id);
     if (!b || !b.pending) return;                       // deleted or edited by hand meanwhile
     b.tries = (b.tries || 0) + 1; b.lastTry = Date.now(); b.lookupError = err;
@@ -490,7 +679,7 @@ async function deepLookup(id, manual) {
       await putBook(b); await reload(); toast(`Details found: “${b.title}”`, 3500);
     } else {
       await putBook(b); await reload();
-      if (manual) toast(err ? err : 'Still not found online. It will retry automatically.', 4000);
+      if (manual) toast('Still not in the book catalogues.', 3000);
     }
   } catch (_) {} finally { running.delete(id); render(); }
 }
@@ -554,7 +743,7 @@ function render() {
           ${b.rating ? `<span class="tag">${'★'.repeat(b.rating)}</span>` : ''}
           ${+b.copies > 1 ? `<span class="tag">${+b.copies} copies</span>` : ''}
           ${b.lentTo ? `<span class="tag lent">Lent to ${esc(b.lentTo)}</span>` : ''}
-          ${running.has(b.id) ? `<span class="tag reading"><span class="spin"></span>Searching…</span>` : b.pending ? `<span class="tag reading">Details pending</span>` : ''}
+          ${running.has(b.id) ? `<span class="tag reading"><span class="spin"></span>Searching…</span>` : b.proposal ? `<span class="tag found">Review details</span>` : b.pending ? `<span class="tag reading">Details pending</span>` : ''}
         </div>
       </div></div>`;
   }).join('');
@@ -583,13 +772,13 @@ const SHOPS = [
 ];
 function toolsHTML(b) {
   const i = esc(b.isbn || '');
-  return `<div class="tools">
-    <div class="tl">Not found automatically? Check a bookshop, then copy the book's title (or the whole "Product details" block) and paste it here.</div>
+  return `<details class="tools"><summary>Fill in by hand instead</summary>
+    <div class="tl">Open a bookshop, copy the book's title (or the "Product details" block) and paste it here.</div>
     ${i ? `<div class="row">${SHOPS.map(([n, u]) => `<a class="btn light small" target="_blank" rel="noopener" href="${u(i)}">${n} ↗</a>`).join('')}</div>` : ''}
     <textarea class="f" id="pasteIn" rows="3" placeholder="Paste the title, the page title or link text, or the product details from Amazon / Flipkart"></textarea>
     <div class="row"><button type="button" class="btn light small" id="pasteGo">Fill from pasted text</button>
       <button type="button" class="btn light small" id="titleGo">Find by title &amp; author</button></div>
-    <div id="toolOut"></div></div>`;
+    <div id="toolOut"></div></details>`;
 }
 const SHOP_TAIL = /\s*[-|:]\s*(Amazon\.in|Amazon\.com|Amazon|Flipkart(\.com)?|Bookswagon|Goodreads|Google Books)\b.*$/i;
 function parsePasted(raw) {
@@ -683,13 +872,13 @@ function wireTools(b) {
 function pendingNotice(b) {
   if (!b.pending) return '';
   const why = b.lookupError ? `<br><small>${esc(b.lookupError)}</small>` : '';
-  return `<div class="notice">Details for this ISBN weren't found yet. The app keeps checking automatically (${b.tries || 0} tr${(b.tries || 0) === 1 ? 'y' : 'ies'} so far)${webSearchOn() ? ', including a web search of Amazon, Flipkart and Google' : '. Switch on free Web search in the Menu so it also checks Amazon, Flipkart and Google'}.${why}
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn light small" id="retryNow">Search again now</button></div></div>`;
+  return `<div class="notice">This ISBN isn't in the book catalogues yet (the app re-checks them by itself).${b.webSearched ? ' Google and Amazon were last searched ' + new Date(b.webSearched).toLocaleDateString() + '.' : ''}${why}
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary small" id="webNow">Search Google &amp; Amazon</button></div></div>`;
 }
 function formHTML(b, { heading, lead, notice, isNew, tools }) {
   const v = k => esc(k === 'title' && isPlaceholder(b) ? '' : (b[k] ?? ''));
   if (!notice) notice = pendingNotice(b);
-  const src = b.filledFrom === 'title match' ? `<div class="bsub">Details matched by title. Please check the edition.</div>` : b.filledFrom === 'web search' ? `<div class="bsub">Filled in automatically by web search${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : '';
+  const src = ['Google search', 'Amazon', 'a web search'].includes(b.filledFrom) ? `<div class="bsub">Filled in from ${esc(b.filledFrom)}${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : b.filledFrom === 'title match' ? `<div class="bsub">Details matched by title. Please check the edition.</div>` : b.filledFrom === 'web search' ? `<div class="bsub">Filled in automatically by web search${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : '';
   const opt = (val, label, cur) => `<option value="${val}" ${String(cur) === String(val) ? 'selected' : ''}>${label}</option>`;
   return `
     <h2>${esc(heading)}</h2>${lead ? `<div class="lead">${lead}</div>` : ''}
@@ -738,8 +927,8 @@ function showForm(b, opts) {
   openSheet(formHTML(b, opts));
   $('#cancelBtn').onclick = closeSheet;
   wireTools(b);
-  const rn = $('#retryNow');
-  if (rn) rn.onclick = () => { closeSheet(); toast('Searching…'); deepLookup(b.id, true); };
+  const wn = $('#webNow');
+  if (wn) wn.onclick = () => { if (searchReady()) runWebSearch(b.id); else askWebSearch(b); };
   $('#bookForm').onsubmit = async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -806,12 +995,17 @@ async function handleIsbn(raw, source) {
       const b = { ...base, ...part, title: good(part) || (part.title && part.title.trim().length > 2) ? part.title : PLACEHOLDER(n.isbn),
         pending: true, tries: res.offline ? 0 : 1, lastTry: res.offline ? 0 : Date.now(), addedAt: Date.now(), updatedAt: Date.now() };
       await saveBook(b);
-      const msg = res.offline ? 'Saved. No internet right now; details will be looked up automatically later.'
-        : webSearchOn() ? 'Not in the book catalogues. Saved, and searching Amazon, Flipkart and Google in the background…'
-        : 'Not in the book databases. Saved; the app will keep checking automatically.';
-      if (!res.offline && webSearchOn()) { b.tries = 0; await putBook(b); deepLookup(b.id); }
-      if (scannerOpen) { setStatus(msg); setTimeout(resumeScanning, 2200); return 'keepbusy'; }
-      closeSheet(); toast(msg, 4000);
+      if (res.offline) {
+        const msg = 'Saved. No internet right now; details will be looked up automatically later.';
+        if (scannerOpen) { setStatus(msg); setTimeout(resumeScanning, 2200); return 'keepbusy'; }
+        closeSheet(); toast(msg, 4000); return;
+      }
+      if (scannerOpen && $('#quickMode').checked) {
+        setStatus('Not in the book catalogues. Saved as pending: search Google & Amazon later from the Menu.');
+        setTimeout(resumeScanning, 2600); return 'keepbusy';
+      }
+      if (scannerOpen) stopScanner();
+      askWebSearch(b);
       return;
     }
     resumeAfterSheet = scannerOpen && $('#quickMode').checked;
@@ -1098,7 +1292,8 @@ $('#typeInsteadBtn').onclick = manualEntry;
 /* ---------- List interactions ---------- */
 $('#list').onclick = e => {
   const el = e.target.closest('.book'); if (!el) return;
-  const b = books.find(x => x.id === el.dataset.id); if (b) showForm(b, { heading: 'Edit book' });
+  const b = books.find(x => x.id === el.dataset.id); if (!b) return;
+  if (b.proposal) showReview(b); else showForm(b, { heading: 'Edit book' });
 };
 $('#q').oninput = e => { query = e.target.value; render(); };
 $('#filters').onclick = e => {
@@ -1130,8 +1325,9 @@ $('#menuBtn').onclick = () => {
       <button id="mCsv">Export catalogue as CSV (opens in Excel / Google Sheets)</button>
       <button id="mBackup">Download full backup (.json)</button>
       <button id="mRestore">Restore from backup…</button>
-      <button id="mWeb">Web search (Amazon, Flipkart, Google) for books not found: ${webSearchOn() ? '<b>On</b>' : 'Off'}</button>
-      ${books.some(b => b.pending) ? `<button id="mRetry">Search again for ${books.filter(b => b.pending).length} pending book(s)</button>` : ''}
+      ${books.some(b => b.proposal) ? `<button id="mReview">Review details found for ${books.filter(b => b.proposal).length} book(s)</button>` : ''}
+      ${books.some(b => b.pending && b.isbn && !b.proposal) ? `<button id="mRetry">Search Google &amp; Amazon for ${books.filter(b => b.pending && b.isbn && !b.proposal).length} pending book(s)</button>` : ''}
+      <button id="mWeb">Search settings (Google / Amazon): ${searchReady() ? '<b>Ready</b>' : 'Not set up'}</button>
       <button id="mAdd">Add a book without ISBN</button>
       <button id="mAbout">About &amp; tips</button>
     </div>
@@ -1140,52 +1336,49 @@ $('#menuBtn').onclick = () => {
   $('#mCsv').onclick = () => { if (!books.length) return toast('Nothing to export yet'); download(`bookshelf-${stamp()}.csv`, toCSV(), 'text/csv;charset=utf-8'); toast('CSV downloaded'); };
   $('#mBackup').onclick = () => { download(`bookshelf-backup-${stamp()}.json`, JSON.stringify({ app: 'bookshelf', version: 1, exported: new Date().toISOString(), books }, null, 1), 'application/json'); toast('Backup downloaded'); };
   $('#mRestore').onclick = () => $('#importInput').click();
-  if ($('#mRetry')) $('#mRetry').onclick = () => { const n = retryPending(true); closeSheet(); toast(n ? `Searching for ${n} book(s)…` : 'Nothing to search'); };
+  if ($('#mReview')) $('#mReview').onclick = () => showReview(books.find(b => b.proposal));
+  if ($('#mRetry')) $('#mRetry').onclick = () => {
+    const ids = books.filter(b => b.pending && b.isbn && !b.proposal).map(b => b.id);
+    openSheet(`<h2>Search Google and Amazon?</h2>
+      <div class="lead">For ${ids.length} pending book(s): Google search first, then Amazon for any not found.</div>
+      <div class="bsub">Only the ISBNs are sent. Nothing is saved until you review each book; books with results are marked "Review details".</div>
+      ${searchReady() ? '' : setupHTML()}
+      <div class="actions"><button class="btn light small" id="bNo">Cancel</button><button class="btn primary small" id="bYes" ${searchReady() ? '' : 'disabled'}>Search ${ids.length}</button></div>`);
+    $('#bNo').onclick = closeSheet;
+    $('#bYes').onclick = () => { closeSheet(); runBatch(ids); };
+    wireSetup(() => { $('#bYes').disabled = false; });
+  };
   $('#mWeb').onclick = webSearchSheet;
   $('#mAdd').onclick = () => showForm({ id: 'b' + Date.now().toString(36), status: 'unread', copies: 1 }, { heading: 'Add a book', isNew: true });
   $('#mAbout').onclick = () => openSheet(`<h2>About &amp; tips</h2><div class="desc" style="max-height:none">
-    <p>Book details come from Open Library, Google Books, Harvard Library, the Internet Archive, the Library of Congress and Crossref. If none has the book, the free web search (Menu) checks Amazon, Flipkart and Google; or use the bookshop buttons on the book's form and paste what you find. On Android you can also share an Amazon or Flipkart page straight to Bookshelf.</p><p>Your catalogue is stored only on this phone, in Chrome.</p>
+    <p>Book details come from Open Library, Google Books, Harvard Library, the Internet Archive, the Library of Congress and Crossref. If none has the book, the app offers to search Google and then Amazon (set up once in Menu → Search settings). It asks before searching and before saving anything it finds. On Android you can also share an Amazon or Flipkart page straight to Bookshelf.</p><p>Your catalogue is stored only on this phone, in Chrome.</p>
     <p><b>Back up regularly</b> (Menu → Download full backup). Clearing Chrome's site data or uninstalling Chrome will erase the catalogue; a backup file restores it.</p>
     <p><b>Scanning tips:</b> hold the barcode flat inside the frame, about 15–20 cm away; use ⚡ Light in dim rooms. Quick mode saves each book instantly so you can scan a whole shelf, then edit shelf and status later.</p>
     <p>Books without an ISBN (old or locally printed) can be added by hand from the menu.</p></div>
     <div class="actions"><button class="btn light small" onclick="document.getElementById('backdrop').click()">Close</button></div>`);
 };
 function webSearchSheet() {
-  const on = puterWanted();
-  openSheet(`<h2>Web search</h2>
-    <div class="desc" style="max-height:none">When a book isn't in any catalogue, the app searches the web (Amazon.in, Flipkart, Google Books, Indian booksellers and publishers) and fills in the entry by itself. Entries filled this way are marked "Please check" with a source link.</div>
-    <h3 style="margin:14px 0 4px">Free: sign in with Puter</h3>
-    <div class="desc" style="max-height:none">Puter is a free account service. Your own Puter account covers the searches, so there is no API key and no charge to set up. Its free allowance is limited, but should be enough for books that aren't found otherwise.</div>
-    <div id="pStatus" class="bsub">${on ? 'Checking sign-in…' : 'Off'}</div>
-    <div class="actions">${on ? '<button class="btn light small" id="pOff">Turn off</button>' : ''}
-      <button class="btn primary small" id="pIn" disabled>Loading…</button></div>
-    <details style="margin-top:14px"><summary>Advanced: use a Claude API key instead (paid)</summary>
+  openSheet(`<h2>Search settings</h2>
+    <div class="desc" style="max-height:none">For books that aren't in the book catalogues, the app can search <b>Google</b> for the ISBN and then <b>Amazon</b>. It always asks before searching, and again before saving what it found.</div>
+    <h3 style="margin:14px 0 4px">Google search (recommended)</h3>
+    <div class="desc" style="max-height:none">Uses a free Google Gemini API key from Google AI Studio. Gemini runs the Google search and reads the results. Google gives a monthly allowance of free searches; the key stays on this phone.</div>
+    ${setupHTML()}
+    ${getGemini() ? '<div class="actions"><button class="btn light small" id="gOff">Remove Google key</button></div>' : ''}
+    ${puterWanted() ? '<div class="actions"><button class="btn light small" id="pOff">Sign out of Puter search</button></div>' : ''}
+    <details style="margin-top:14px"><summary>Advanced: Claude API key (paid)</summary>
       <label>Claude API key</label><input class="f" id="keyIn" type="password" placeholder="sk-ant-…" value="${esc(getKey())}" autocomplete="off">
       <div class="actions">${getKey() ? '<button class="btn light small" id="keyOff">Remove key</button>' : ''}<button class="btn light small" id="keySave">Save key</button></div>
     </details>
     <div class="actions"><button class="btn light small" id="wsClose">Close</button></div>`);
   $('#wsClose').onclick = closeSheet;
-  const pIn = $('#pIn');
-  loadPuter().then(async p => {
-    const signed = !!p.auth.isSignedIn();
-    if (on && signed) { $('#pStatus').textContent = 'On. Signed in to Puter.'; pIn.textContent = 'Search pending books now'; pIn.disabled = false;
-      pIn.onclick = () => { const n = retryPending(true); closeSheet(); toast(n ? `Searching for ${n} book(s)…` : 'No pending books'); }; return; }
-    if (on && !signed) $('#pStatus').textContent = 'On, but signed out of Puter. Sign in again.';
-    pIn.textContent = 'Sign in with Puter (free)'; pIn.disabled = false;
-    pIn.onclick = async () => {
-      try { await p.auth.signIn(); } catch (e) { return toast('Sign-in cancelled or blocked: ' + errText(e), 4000); }
-      if (!p.auth.isSignedIn()) return toast('Not signed in');
-      try { localStorage.setItem('puterOn', '1'); } catch (_) {}
-      closeSheet(); const n = retryPending(true);
-      toast(n ? `Web search on. Searching ${n} pending book(s)…` : 'Web search on', 3500);
-    };
-  }).catch(() => { $('#pStatus').textContent = "Couldn't load Puter (no internet?). Try again later."; pIn.textContent = 'Unavailable'; });
-  if ($('#pOff')) $('#pOff').onclick = () => { try { localStorage.removeItem('puterOn'); } catch (_) {} closeSheet(); toast('Free web search turned off'); };
+  wireSetup(() => toast('Ready. The app will ask before each search.', 3000));
+  if ($('#gOff')) $('#gOff').onclick = () => { try { localStorage.removeItem('geminiKey'); } catch (_) {} closeSheet(); toast('Google key removed'); };
+  if ($('#pOff')) $('#pOff').onclick = () => { try { localStorage.removeItem('puterOn'); } catch (_) {} closeSheet(); toast('Puter search turned off'); };
   if ($('#keyOff')) $('#keyOff').onclick = () => { try { localStorage.removeItem('aiKey'); } catch (_) {} closeSheet(); toast('Key removed'); };
   $('#keySave').onclick = () => {
     const k = $('#keyIn').value.trim();
     try { k ? localStorage.setItem('aiKey', k) : localStorage.removeItem('aiKey'); } catch (_) {}
-    closeSheet(); toast(k ? 'Key saved. Searching pending books…' : 'Key removed'); if (k) retryPending(true);
+    closeSheet(); toast(k ? 'Key saved' : 'Key removed');
   };
 }
 
