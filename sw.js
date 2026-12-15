@@ -1,5 +1,5 @@
 // Service worker: lets the app open offline and keeps book covers cached.
-const SHELL = 'bookshelf-shell-v1';
+const SHELL = 'bookshelf-shell-v2';
 const COVERS = 'bookshelf-covers-v1';
 const SHELL_FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 

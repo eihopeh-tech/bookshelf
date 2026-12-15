@@ -98,6 +98,13 @@
     animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}
   @keyframes sp{to{transform:rotate(360deg)}}
   .muted{color:var(--muted)}
+  .tools{background:#fff8ec;border:1px solid #ead9bd;border-radius:12px;padding:10px;margin:10px 0}
+  .tools .tl{font-size:13px;margin-bottom:8px}
+  .tools .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  .tools .row a{text-decoration:none}
+  .tools textarea{min-height:64px;margin-top:4px}
+  .match{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #e3d6c3;border-radius:10px;padding:8px;margin:6px 0;font:inherit;color:inherit}
+  .match img,.match .noimg,.match .cover{width:40px;height:58px;object-fit:cover;border-radius:4px;background:#eee;flex:none}
 </style>
 </head>
 <body>
@@ -292,6 +299,104 @@ async function fromCrossref(isbn) {
     publisher: it.publisher || '', year: (dp && dp[0] && dp[0][0]) || '', subjects: (it.subject || []).join(', ') };
 }
 
+/* ---------- Extra free catalogues, tried when the main two fail ---------- */
+function to10(isbn) {
+  if (!/^978\d{10}$/.test(isbn)) return '';
+  const core = isbn.slice(3, 12); let sum = 0;
+  for (let i = 0; i < 9; i++) sum += (+core[i]) * (10 - i);
+  const c = (11 - sum % 11) % 11; return core + (c === 10 ? 'X' : c);
+}
+const txt = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'number' ? String(v)
+  : Array.isArray(v) ? txt(v[0]) : (v['#text'] != null ? txt(v['#text']) : '');
+const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
+async function fromGoogle10(isbn) { const i10 = to10(isbn); return i10 ? fromGoogle(i10) : null; }
+async function fromOpenLibrary10(isbn) {
+  const i10 = to10(isbn); if (!i10) return null;
+  const j = await getJSON(`https://openlibrary.org/api/books?bibkeys=ISBN:${i10}&format=json&jscmd=data`);
+  const b = j[`ISBN:${i10}`]; if (!b) return null;
+  return { title: b.title, subtitle: b.subtitle, authors: (b.authors || []).map(a => a.name).join(', '),
+    publisher: (b.publishers || []).map(p => p.name).join(', '), year: ((b.publish_date || '').match(/\d{4}/) || [''])[0],
+    pages: b.number_of_pages || '', subjects: (b.subjects || []).slice(0, 6).map(s => s.name).join(', '),
+    cover: b.cover && (b.cover.medium || b.cover.large || b.cover.small) || '' };
+}
+async function fromArchive(isbn) {               // Internet Archive (includes many Indian scans)
+  const i10 = to10(isbn), q = encodeURIComponent(`isbn:${isbn}` + (i10 ? ` OR isbn:${i10}` : ''));
+  const j = await getJSON(`https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=publisher&fl[]=date&fl[]=subject&fl[]=language&rows=1&output=json`);
+  const d = j.response && j.response.docs && j.response.docs[0]; if (!d) return null;
+  return { title: txt(d.title), authors: arr(d.creator).join(', '), publisher: txt(d.publisher),
+    year: (String(txt(d.date)).match(/\d{4}/) || [''])[0], subjects: arr(d.subject).slice(0, 6).join(', '),
+    language: txt(d.language), cover: d.identifier ? `https://archive.org/services/img/${d.identifier}` : '' };
+}
+async function fromHarvard(isbn) {               // Harvard Library: large South Asia collection
+  const j = await getJSON(`https://api.lib.harvard.edu/v2/items.json?identifier=${isbn}&limit=1`);
+  const m = j.items && arr(j.items.mods)[0]; if (!m) return null;
+  const ti = arr(m.titleInfo).find(t => !t['@type']) || arr(m.titleInfo)[0] || {};
+  const names = arr(m.name).map(n => arr(n.namePart).map(txt).filter(x => !/^\d/.test(x)).join(' ')).filter(Boolean);
+  const oi = arr(m.originInfo)[0] || {};
+  const ext = txt((arr(m.physicalDescription)[0] || {}).extent);
+  const subj = arr(m.subject).map(x => txt(x.topic)).filter(Boolean);
+  return { title: [txt(ti.nonSort), txt(ti.title)].join(' ').trim(), subtitle: txt(ti.subTitle),
+    authors: names.join(', ').replace(/,\s*$/, ''), publisher: txt(oi.publisher),
+    year: (txt(oi.dateIssued).match(/\d{4}/) || [''])[0], pages: (ext.match(/(\d+)\s*p/) || ['', ''])[1],
+    subjects: [...new Set(subj)].slice(0, 6).join(', ') };
+}
+async function fromLoC(isbn) {                    // Library of Congress
+  const j = await getJSON(`https://www.loc.gov/books/?q=${isbn}&fo=json&c=1`);
+  const r = j.results && j.results[0]; if (!r || !JSON.stringify(r).includes(isbn)) return null;
+  return { title: txt(r.title).replace(/\s*\/.*$/, ''), authors: arr(r.contributor).join(', '),
+    year: (String(txt(r.date)).match(/\d{4}/) || [''])[0], subjects: arr(r.subject).slice(0, 6).join(', '),
+    language: txt(r.language) };
+}
+
+/* Free web search (Amazon.in, Flipkart, Google, publishers) through the user's own Puter account. */
+const PUTER_SRC = 'https://js.puter.com/v2/';
+const PUTER_MODELS = [
+  { model: 'openai/gpt-6-luna', tools: [{ type: 'web_search' }] },
+  { model: 'openai/gpt-5.2-chat', tools: [{ type: 'web_search' }] },
+  { model: 'openrouter:perplexity/sonar' }
+];
+function puterWanted() { try { return localStorage.getItem('puterOn') === '1'; } catch (_) { return false; } }
+let puterP = null;
+function loadPuter() {
+  if (window.puter) return Promise.resolve(window.puter);
+  if (!puterP) puterP = loadScript(PUTER_SRC).then(() => window.puter).catch(e => { puterP = null; throw e; });
+  return puterP;
+}
+async function puterSignedIn() { try { const p = await loadPuter(); return !!p.auth.isSignedIn(); } catch (_) { return false; } }
+const errText = e => (e && (e.error && e.error.message || e.message)) || (typeof e === 'string' ? e : JSON.stringify(e));
+function withTimeout(pr, ms) { return Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]); }
+function lookupPrompt(isbn) {
+  const i10 = to10(isbn);
+  return `Find the bibliographic details of the printed book with ISBN ${isbn}${i10 ? ` (ISBN-10 ${i10})` : ''}.
+Search the web: Amazon.in, Flipkart, Google Books, Bookswagon, Sapna Online, Kitab Khana, DC Books, the publisher's own site, Goodreads, WorldCat and library catalogues.
+Only report a book if a page you found explicitly lists this exact ISBN. Do not guess.
+Reply with ONLY one JSON object, no other text:
+{"found": true|false, "title": "", "subtitle": "", "authors": [""], "publisher": "", "year": "", "pages": "", "language": "", "subjects": [""], "description": "one or two sentences in your own words", "source_url": ""}`;
+}
+function parseLookup(text) {
+  const m = String(text || '').match(/\{[\s\S]*\}/); if (!m) return null;
+  let d; try { d = JSON.parse(m[0]); } catch (_) { return null; }
+  if (!d.found || !d.title) return null;
+  const list = v => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v || '');
+  return { title: d.title, subtitle: d.subtitle || '', authors: list(d.authors), publisher: d.publisher || '',
+    year: String(d.year || '').replace(/[^0-9]/g, '').slice(0, 4), pages: String(d.pages || '').replace(/[^0-9]/g, ''),
+    language: d.language || '', subjects: list(d.subjects), description: d.description || '', source: d.source_url || '' };
+}
+async function fromPuter(isbn) {
+  if (!puterWanted() || !(await puterSignedIn())) return null;   // never pop up a sign-in window in the background
+  let last = null;
+  for (const opt of PUTER_MODELS) {
+    try {
+      const r = await withTimeout(puter.ai.chat(lookupPrompt(isbn), opt), 90000);
+      const c = r && r.message && r.message.content;
+      const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => x.text || '').join('\n') : String(r || '');
+      return parseLookup(text);
+    } catch (e) { last = e; }
+  }
+  throw new Error('Web search failed: ' + errText(last));
+}
+const webSearchOn = () => !!getKey() || puterWanted();
+
 /* Optional web search through the Claude API (only if the user adds a key in Menu → Web search). */
 const AI_MODEL = 'claude-haiku-5-5';
 function getKey() { try { return localStorage.getItem('aiKey') || ''; } catch (_) { return ''; } }
@@ -306,11 +411,7 @@ async function fromAI(isbn) {
       body: JSON.stringify({
         model: AI_MODEL, max_tokens: 1500,
         tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }],
-        messages: [{ role: 'user', content:
-`Find the bibliographic details of the printed book with ISBN ${isbn}. Search the web (publisher sites, Indian booksellers such as Amazon.in, Flipkart, Bookswagon, Sapna, library catalogues, the Indian ISBN agency).
-Only report a book if a source you found explicitly lists this exact ISBN. Do not guess.
-Reply with ONLY one JSON object, no other text:
-{"found": true|false, "title": "", "subtitle": "", "authors": [""], "publisher": "", "year": "", "pages": "", "language": "", "subjects": [""], "description": "one or two sentences in your own words", "source_url": ""}` }]
+        messages: [{ role: 'user', content: lookupPrompt(isbn) }]
       })
     });
     if (!r.ok) {
@@ -320,12 +421,7 @@ Reply with ONLY one JSON object, no other text:
     }
     const j = await r.json();
     const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
-    const m = text.match(/\{[\s\S]*\}/); if (!m) return null;
-    const d = JSON.parse(m[0]); if (!d.found || !d.title) return null;
-    const list = v => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v || '');
-    return { title: d.title, subtitle: d.subtitle || '', authors: list(d.authors), publisher: d.publisher || '',
-      year: String(d.year || '').replace(/[^0-9]/g, '').slice(0, 4), pages: String(d.pages || '').replace(/[^0-9]/g, ''),
-      language: d.language || '', subjects: list(d.subjects), description: d.description || '', source: d.source_url || '' };
+    return parseLookup(text);
   } finally { clearTimeout(t); }
 }
 
@@ -336,10 +432,17 @@ async function lookup(isbn) {
   let a = ol.status === 'fulfilled' ? ol.value : null;
   let g = gb.status === 'fulfilled' ? gb.value : null;
   if (!good(a) && !good(g)) {
-    const [os, gp, cr] = await Promise.allSettled([fromOLSearch(isbn), fromGooglePlain(isbn), fromCrossref(isbn)]);
-    if (os.status === 'fulfilled' && good(os.value)) a = os.value;
-    else if (cr.status === 'fulfilled' && good(cr.value)) a = cr.value;
+    const extra = [fromOLSearch, fromOpenLibrary10, fromHarvard, fromArchive, fromLoC, fromCrossref];
+    const tier = await Promise.allSettled([fromGooglePlain(isbn), fromGoogle10(isbn), ...extra.map(f => f(isbn))]);
+    const [gp, g10, os] = tier;
+    const firstGood = tier.slice(2).find(r => r.status === 'fulfilled' && good(r.value));
+    if (firstGood) a = firstGood.value;
     if (gp.status === 'fulfilled' && good(gp.value)) g = gp.value;
+    else if (g10.status === 'fulfilled' && good(g10.value)) g = g10.value;
+    if (!a && !g) {                                   // keep partial records so the form isn't empty
+      const part = tier.find(r => r.status === 'fulfilled' && r.value && r.value.title);
+      if (part) a = part.value;
+    }
     if (ol.status === 'rejected' && os.status === 'fulfilled') ol = os;
     if (gb.status === 'rejected' && gp.status === 'fulfilled') gb = gp;
   }
@@ -373,7 +476,8 @@ async function deepLookup(id, manual) {
     let data = null, via = '', err = '';
     const res = await lookup(b0.isbn);
     if (res.found && res.complete) { data = res.data; via = 'databases'; }
-    if (!data) { try { const ai = await fromAI(b0.isbn); if (ai) { data = ai; via = 'web search'; } } catch (e) { err = e.message || String(e); } }
+    if (!data) { try { const ai = await fromPuter(b0.isbn); if (ai) { data = ai; via = 'web search'; } } catch (e) { err = errText(e); } }
+    if (!data && getKey()) { try { const ai = await fromAI(b0.isbn); if (ai) { data = ai; via = 'web search'; err = ''; } } catch (e) { err = errText(e); } }
     const b = (await allBooks()).find(x => x.id === id);
     if (!b || !b.pending) return;                       // deleted or edited by hand meanwhile
     b.tries = (b.tries || 0) + 1; b.lastTry = Date.now(); b.lookupError = err;
@@ -470,21 +574,127 @@ function toast(msg, ms = 2200) {
 const FIELDS = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'language', 'subjects',
   'shelf', 'status', 'rating', 'copies', 'lentTo', 'notes'];
 
+/* Manual helpers: search Amazon/Google/Flipkart, paste what you find, or match by title. */
+const SHOPS = [
+  ['Amazon.in', i => `https://www.amazon.in/s?k=${i}&i=stripbooks`],
+  ['Google', i => `https://www.google.com/search?q=ISBN+${i}`],
+  ['Flipkart', i => `https://www.flipkart.com/search?q=${i}`],
+  ['Bookswagon', i => `https://www.bookswagon.com/search-books/${i}`]
+];
+function toolsHTML(b) {
+  const i = esc(b.isbn || '');
+  return `<div class="tools">
+    <div class="tl">Not found automatically? Check a bookshop, then copy the book's title (or the whole "Product details" block) and paste it here.</div>
+    ${i ? `<div class="row">${SHOPS.map(([n, u]) => `<a class="btn light small" target="_blank" rel="noopener" href="${u(i)}">${n} ↗</a>`).join('')}</div>` : ''}
+    <textarea class="f" id="pasteIn" rows="3" placeholder="Paste the title, the page title or link text, or the product details from Amazon / Flipkart"></textarea>
+    <div class="row"><button type="button" class="btn light small" id="pasteGo">Fill from pasted text</button>
+      <button type="button" class="btn light small" id="titleGo">Find by title &amp; author</button></div>
+    <div id="toolOut"></div></div>`;
+}
+const SHOP_TAIL = /\s*[-|:]\s*(Amazon\.in|Amazon\.com|Amazon|Flipkart(\.com)?|Bookswagon|Goodreads|Google Books)\b.*$/i;
+function parsePasted(raw) {
+  const t = String(raw || '').replace(/‎|‏/g, '').replace(/\r/g, '');
+  const out = {}; const lines = t.split('\n').map(x => x.trim()).filter(Boolean);
+  const field = re => { const m = t.match(re); return m ? m[1].trim().replace(/\s*;?\s*$/, '') : ''; };
+  // Amazon / Flipkart "Product details" style lines
+  out.publisher = field(/Publisher\s*[:‏]+\s*([^\n(;]+)/i);
+  out.year = (field(/Publisher\s*[:‏]+\s*[^\n]*\(([^)]*\d{4}[^)]*)\)/i).match(/\d{4}/) || field(/Publication date\s*[:‏]+\s*([^\n]+)/i).match(/\d{4}/) || [''])[0];
+  out.language = field(/Language\s*[:‏]+\s*([^\n;]+)/i);
+  out.pages = (field(/(?:Paperback|Hardcover|Print length|Number of Pages|Pages)\s*[:‏]+\s*([^\n]+)/i).match(/\d+/) || [''])[0];
+  out.authors = field(/Authors?\s*[:‏]+\s*([^\n]+)/i);
+  const isbnLine = field(/ISBN-?13\s*[:‏]+\s*([\d-]+)/i) || field(/ISBN\s*[:‏]+\s*([\dXx-]{10,17})/i);
+  if (isbnLine) { const n = normaliseIsbn(isbnLine); if (n) out.isbn = n.isbn; }
+  if (!out.authors) {                       // "by Name (Author), Name (Editor)"
+    const by = [...t.matchAll(/([A-Z][\w.'\- ]{2,60}?)\s*\((?:Author|Editor|Translator)\)/g)].map(m => m[1].replace(/^by\s+/i, '').trim());
+    if (by.length) out.authors = [...new Set(by)].join(', ');
+  }
+  // Title: first line that isn't a label, URL or price
+  let title = lines.find(l => !/^(https?:|www\.|₹|Rs\.?|\d|ISBN|Publisher|Language|Paperback|Hardcover|Item|Dimensions|Country|Best ?sellers|Customer|Reading age|Generic|Importer|Packer|Net Quantity|Print length|Edition)/i.test(l) && !/[:‏]\s*$/.test(l) && l.length > 2) || '';
+  let m;
+  if ((m = title.match(/^Buy\s+(.+?)\s+Book Online at Low Prices/i))) title = m[1];
+  else if ((m = title.match(/^(.+?)\s*:\s*Buy\s+.+?\s+by\s+(.+?)\s+at Low Price/i))) { title = m[1]; if (!out.authors) out.authors = m[2]; }
+  else if ((m = title.match(/^(.+?)\s*:\s*([^:]+?)\s*:\s*Amazon\.in\s*:\s*Books/i))) { title = m[1]; if (!out.authors) out.authors = m[2]; }
+  else if ((m = title.match(/^(.+?)\s+by\s+(.+?)\s*(?:[|\-]|$)/)) && !out.authors) { title = m[1]; out.authors = m[2].replace(SHOP_TAIL, ''); }
+  title = title.replace(/\s+[–-]?\s*(Paperback|Hardcover|Hardback|Kindle Edition|Mass Market Paperback|Board book)\b.*$/i, '')
+    .replace(/\s*\((English|Malayalam|Hindi|Tamil|Telugu|Kannada|Bengali|Marathi|Gujarati|Urdu|Sanskrit|Punjabi|Odia|Assamese)( Edition)?\)\s*$/i, '')
+    .replace(SHOP_TAIL, '').replace(/^Check out this (?:product|book) on \w+[:!]?\s*/i, '').replace(/\s*\((Paperback|Hardcover|Hardback)\)\s*$/i, '').trim();
+  const parts = title.split(/\s*:\s+/);
+  if (parts.length > 1 && parts[0].length > 2) { out.title = parts[0]; out.subtitle = parts.slice(1).join(': '); } else out.title = title;
+  out.authors = (out.authors || '').replace(/\s*\((Author|Editor|Translator)\)/gi, '').replace(/\s+and\s+/g, ', ').replace(/,\s*,/g, ',').trim();
+  Object.keys(out).forEach(k => { if (!out[k]) delete out[k]; });
+  return out;
+}
+async function searchByTitle(title, author) {
+  const q = [`intitle:${title}`, author ? `inauthor:${author.split(',')[0]}` : ''].filter(Boolean).join('+');
+  const [g, o] = await Promise.allSettled([
+    getJSON(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=5`),
+    getJSON(`https://openlibrary.org/search.json?title=${encodeURIComponent(title)}${author ? `&author=${encodeURIComponent(author.split(',')[0])}` : ''}&limit=5&fields=title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,subject,cover_i`)]);
+  const res = [];
+  if (g.status === 'fulfilled') for (const it of (g.value.items || [])) {
+    const v = it.volumeInfo || {}, img = v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || '';
+    res.push({ title: v.title, subtitle: v.subtitle || '', authors: (v.authors || []).join(', '), publisher: v.publisher || '',
+      year: ((v.publishedDate || '').match(/\d{4}/) || [''])[0], pages: v.pageCount || '', subjects: (v.categories || []).join(', '),
+      language: v.language || '', description: v.description || '', cover: img.replace(/^http:/, 'https:'), from: 'Google Books' });
+  }
+  if (o.status === 'fulfilled') for (const d of (o.value.docs || [])) res.push({ title: d.title, subtitle: d.subtitle || '',
+    authors: (d.author_name || []).join(', '), publisher: (d.publisher || [])[0] || '', year: d.first_publish_year || '',
+    pages: d.number_of_pages_median || '', subjects: (d.subject || []).slice(0, 6).join(', '),
+    cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '', from: 'Open Library' });
+  const seen = new Set();
+  return res.filter(r => r.title && !seen.has((r.title + r.authors).toLowerCase()) && seen.add((r.title + r.authors).toLowerCase())).slice(0, 6);
+}
+function wireTools(b) {
+  const form = $('#bookForm'); if (!$('#pasteGo') || !form) return;
+  const fill = (d, overwrite) => {
+    for (const k of ['title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'subjects', 'language']) {
+      const el = form.elements[k]; if (!d[k]) continue;
+      if (el && (overwrite || !el.value.trim())) el.value = d[k];
+      else if (!el && k === 'language' && !b.language) b.language = d[k];
+    }
+    if (d.isbn && form.elements.isbn && !form.elements.isbn.value.trim()) form.elements.isbn.value = d.isbn;
+    if (d.cover) b.cover = d.cover;
+    if (d.description && !b.description) b.description = d.description;
+    b.filledFrom = d.from ? 'title match' : 'pasted';
+  };
+  $('#pasteGo').onclick = () => {
+    const d = parsePasted($('#pasteIn').value);
+    if (!d.title && !d.authors && !d.publisher) return toast('Nothing recognisable in the pasted text');
+    fill(d, true);
+    $('#toolOut').innerHTML = `<div class="bsub">Filled ${Object.keys(d).length} field(s). Check them${d.title && !(d.publisher && d.year) ? ', or tap "Find by title &amp; author" to complete the rest' : ''}, then save.</div>`;
+  };
+  $('#titleGo').onclick = async () => {
+    const title = form.elements.title.value.trim(), author = form.elements.authors.value.trim();
+    if (title.length < 3) return toast('Type or paste the title first');
+    $('#toolOut').innerHTML = '<div class="bsub"><span class="spin"></span>Searching by title…</div>';
+    let list = [];
+    try { list = await searchByTitle(title, author); } catch (_) {}
+    if (!list.length) { $('#toolOut').innerHTML = '<div class="bsub">No match by title either. Type the remaining details from the book.</div>'; return; }
+    $('#toolOut').innerHTML = `<div class="bsub">Tap the matching book (your scanned ISBN is kept):</div>` + list.map((r, k) =>
+      `<button type="button" class="match" data-k="${k}">${r.cover ? `<img src="${esc(r.cover)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
+       <span><b>${esc(r.title)}</b>${r.subtitle ? ': ' + esc(r.subtitle) : ''}<br>${esc(r.authors)}<br><small>${esc([r.publisher, r.year].filter(Boolean).join(', '))} · ${r.from}</small></span></button>`).join('');
+    document.querySelectorAll('#toolOut .match').forEach(el => el.onclick = () => {
+      const r = list[+el.dataset.k]; fill(r, false);
+      if (!form.elements.title.value.trim() || isPlaceholder({ ...b, title: form.elements.title.value })) form.elements.title.value = r.title;
+      $('#toolOut').innerHTML = `<div class="bsub">Details added from ${r.from}. Check them, then save.</div>`;
+    });
+  };
+}
+
 function pendingNotice(b) {
   if (!b.pending) return '';
   const why = b.lookupError ? `<br><small>${esc(b.lookupError)}</small>` : '';
-  return `<div class="notice">Details for this ISBN weren't found yet. The app keeps checking automatically (${b.tries || 0} tr${(b.tries || 0) === 1 ? 'y' : 'ies'} so far)${getKey() ? ', including a web search' : '. Switch on Web search in the Menu for better results'}. Or type the details from the cover.${why}
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn light small" id="retryNow">Search again now</button>
-    <a class="btn light small" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/search?q=ISBN+${esc(b.isbn)}">Search on Google ↗</a></div></div>`;
+  return `<div class="notice">Details for this ISBN weren't found yet. The app keeps checking automatically (${b.tries || 0} tr${(b.tries || 0) === 1 ? 'y' : 'ies'} so far)${webSearchOn() ? ', including a web search of Amazon, Flipkart and Google' : '. Switch on free Web search in the Menu so it also checks Amazon, Flipkart and Google'}.${why}
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn light small" id="retryNow">Search again now</button></div></div>`;
 }
-function formHTML(b, { heading, lead, notice, isNew }) {
+function formHTML(b, { heading, lead, notice, isNew, tools }) {
   const v = k => esc(k === 'title' && isPlaceholder(b) ? '' : (b[k] ?? ''));
   if (!notice) notice = pendingNotice(b);
-  const src = b.filledFrom === 'web search' ? `<div class="bsub">Filled in automatically by web search${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : '';
+  const src = b.filledFrom === 'title match' ? `<div class="bsub">Details matched by title. Please check the edition.</div>` : b.filledFrom === 'web search' ? `<div class="bsub">Filled in automatically by web search${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : '';
   const opt = (val, label, cur) => `<option value="${val}" ${String(cur) === String(val) ? 'selected' : ''}>${label}</option>`;
   return `
     <h2>${esc(heading)}</h2>${lead ? `<div class="lead">${lead}</div>` : ''}
     ${notice || ''}
+    ${(b.pending || tools) ? toolsHTML(b) : ''}
     <div class="preview">${coverHTML(b)}
       <div style="min-width:0">
         <div class="btitle">${esc(b.title || 'Untitled')}</div>
@@ -524,8 +734,10 @@ function formHTML(b, { heading, lead, notice, isNew }) {
 }
 
 function showForm(b, opts) {
+  b = { ...b };                       // edits stay local until saved
   openSheet(formHTML(b, opts));
   $('#cancelBtn').onclick = closeSheet;
+  wireTools(b);
   const rn = $('#retryNow');
   if (rn) rn.onclick = () => { closeSheet(); toast('Searching…'); deepLookup(b.id, true); };
   $('#bookForm').onsubmit = async e => {
@@ -537,7 +749,7 @@ function showForm(b, opts) {
     out.copies = Math.max(1, parseInt(out.copies, 10) || 1);
     const n = normaliseIsbn(out.isbn); if (n) out.isbn = n.isbn;
     if (!out.title) out.title = out.isbn ? PLACEHOLDER(out.isbn) : 'Untitled';
-    if (out.pending && !isPlaceholder(out)) out.pending = false;   // typed by hand: stop auto lookups
+    if (!isPlaceholder(out)) out.pending = false;   // typed, pasted or matched: stop auto lookups
     out.updatedAt = Date.now();
     if (!out.addedAt) out.addedAt = Date.now();
     await saveBook(out);
@@ -595,9 +807,9 @@ async function handleIsbn(raw, source) {
         pending: true, tries: res.offline ? 0 : 1, lastTry: res.offline ? 0 : Date.now(), addedAt: Date.now(), updatedAt: Date.now() };
       await saveBook(b);
       const msg = res.offline ? 'Saved. No internet right now; details will be looked up automatically later.'
-        : getKey() ? 'Not in the book databases. Saved, and searching the web in the background…'
+        : webSearchOn() ? 'Not in the book catalogues. Saved, and searching Amazon, Flipkart and Google in the background…'
         : 'Not in the book databases. Saved; the app will keep checking automatically.';
-      if (!res.offline && getKey()) { b.tries = 0; await putBook(b); deepLookup(b.id); }
+      if (!res.offline && webSearchOn()) { b.tries = 0; await putBook(b); deepLookup(b.id); }
       if (scannerOpen) { setStatus(msg); setTimeout(resumeScanning, 2200); return 'keepbusy'; }
       closeSheet(); toast(msg, 4000);
       return;
@@ -609,11 +821,9 @@ async function handleIsbn(raw, source) {
     if (res.found && !res.complete) notice += `<div class="notice">Only partial details were found online (no author or an odd title). Please check and complete them.</div>`;
     if (!res.found) notice += res.offline
       ? `<div class="notice err">Couldn't reach the book databases (no internet?). Fill in the details yourself, or try again later.</div>`
-      : `<div class="notice">This ISBN isn't in Open Library or Google Books. Many Indian and regional titles aren't listed, so please fill in the details from the cover.
-         <div style="margin-top:8px"><a class="btn light small" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener"
-         href="https://www.google.com/search?q=ISBN+${n.isbn}">Search this ISBN on Google ↗</a></div></div>`;
+      : `<div class="notice">This ISBN isn't in any of the book catalogues the app checks. Many Indian and regional titles aren't listed.</div>`;
     showForm({ ...base, ...(res.data || {}) }, {
-      heading: res.found && res.complete ? 'Book found' : 'Add book details', isNew: true, notice,
+      heading: res.found && res.complete ? 'Book found' : 'Add book details', isNew: true, notice, tools: !(res.found && res.complete),
       lead: res.found ? 'Check the details, add shelf and status, then save.' : ''
     });
   } finally {
@@ -920,7 +1130,7 @@ $('#menuBtn').onclick = () => {
       <button id="mCsv">Export catalogue as CSV (opens in Excel / Google Sheets)</button>
       <button id="mBackup">Download full backup (.json)</button>
       <button id="mRestore">Restore from backup…</button>
-      <button id="mWeb">Web search for books not found: ${getKey() ? '<b>On</b>' : 'Off'}</button>
+      <button id="mWeb">Web search (Amazon, Flipkart, Google) for books not found: ${webSearchOn() ? '<b>On</b>' : 'Off'}</button>
       ${books.some(b => b.pending) ? `<button id="mRetry">Search again for ${books.filter(b => b.pending).length} pending book(s)</button>` : ''}
       <button id="mAdd">Add a book without ISBN</button>
       <button id="mAbout">About &amp; tips</button>
@@ -931,29 +1141,73 @@ $('#menuBtn').onclick = () => {
   $('#mBackup').onclick = () => { download(`bookshelf-backup-${stamp()}.json`, JSON.stringify({ app: 'bookshelf', version: 1, exported: new Date().toISOString(), books }, null, 1), 'application/json'); toast('Backup downloaded'); };
   $('#mRestore').onclick = () => $('#importInput').click();
   if ($('#mRetry')) $('#mRetry').onclick = () => { const n = retryPending(true); closeSheet(); toast(n ? `Searching for ${n} book(s)…` : 'Nothing to search'); };
-  $('#mWeb').onclick = () => {
-    openSheet(`<h2>Web search</h2>
-      <div class="desc" style="max-height:none">When a book isn't in Open Library, Google Books or Crossref, the app can search the web (Indian booksellers, publishers, library catalogues) and fill in the entry by itself. This uses the Claude API, which needs your own API key and costs a small amount per book searched; the key stays on this phone.</div>
-      <label>Claude API key</label><input class="f" id="keyIn" type="password" placeholder="sk-ant-…" value="${esc(getKey())}" autocomplete="off">
-      <div class="actions">${getKey() ? '<button class="btn light small" id="keyOff">Turn off</button>' : ''}
-      <button class="btn light small" id="keyCancel">Cancel</button><button class="btn primary small" id="keySave">Save</button></div>`);
-    $('#keyCancel').onclick = closeSheet;
-    if ($('#keyOff')) $('#keyOff').onclick = () => { try { localStorage.removeItem('aiKey'); } catch (_) {} closeSheet(); toast('Web search turned off'); };
-    $('#keySave').onclick = () => {
-      const k = $('#keyIn').value.trim();
-      try { k ? localStorage.setItem('aiKey', k) : localStorage.removeItem('aiKey'); } catch (_) {}
-      closeSheet(); toast(k ? 'Web search on. Searching pending books…' : 'Web search turned off');
-      if (k) retryPending(true);
-    };
-  };
+  $('#mWeb').onclick = webSearchSheet;
   $('#mAdd').onclick = () => showForm({ id: 'b' + Date.now().toString(36), status: 'unread', copies: 1 }, { heading: 'Add a book', isNew: true });
   $('#mAbout').onclick = () => openSheet(`<h2>About &amp; tips</h2><div class="desc" style="max-height:none">
-    <p>Book details come from Open Library and Google Books. Your catalogue is stored only on this phone, in Chrome.</p>
+    <p>Book details come from Open Library, Google Books, Harvard Library, the Internet Archive, the Library of Congress and Crossref. If none has the book, the free web search (Menu) checks Amazon, Flipkart and Google; or use the bookshop buttons on the book's form and paste what you find. On Android you can also share an Amazon or Flipkart page straight to Bookshelf.</p><p>Your catalogue is stored only on this phone, in Chrome.</p>
     <p><b>Back up regularly</b> (Menu → Download full backup). Clearing Chrome's site data or uninstalling Chrome will erase the catalogue; a backup file restores it.</p>
     <p><b>Scanning tips:</b> hold the barcode flat inside the frame, about 15–20 cm away; use ⚡ Light in dim rooms. Quick mode saves each book instantly so you can scan a whole shelf, then edit shelf and status later.</p>
     <p>Books without an ISBN (old or locally printed) can be added by hand from the menu.</p></div>
     <div class="actions"><button class="btn light small" onclick="document.getElementById('backdrop').click()">Close</button></div>`);
 };
+function webSearchSheet() {
+  const on = puterWanted();
+  openSheet(`<h2>Web search</h2>
+    <div class="desc" style="max-height:none">When a book isn't in any catalogue, the app searches the web (Amazon.in, Flipkart, Google Books, Indian booksellers and publishers) and fills in the entry by itself. Entries filled this way are marked "Please check" with a source link.</div>
+    <h3 style="margin:14px 0 4px">Free: sign in with Puter</h3>
+    <div class="desc" style="max-height:none">Puter is a free account service. Your own Puter account covers the searches, so there is no API key and no charge to set up. Its free allowance is limited, but should be enough for books that aren't found otherwise.</div>
+    <div id="pStatus" class="bsub">${on ? 'Checking sign-in…' : 'Off'}</div>
+    <div class="actions">${on ? '<button class="btn light small" id="pOff">Turn off</button>' : ''}
+      <button class="btn primary small" id="pIn" disabled>Loading…</button></div>
+    <details style="margin-top:14px"><summary>Advanced: use a Claude API key instead (paid)</summary>
+      <label>Claude API key</label><input class="f" id="keyIn" type="password" placeholder="sk-ant-…" value="${esc(getKey())}" autocomplete="off">
+      <div class="actions">${getKey() ? '<button class="btn light small" id="keyOff">Remove key</button>' : ''}<button class="btn light small" id="keySave">Save key</button></div>
+    </details>
+    <div class="actions"><button class="btn light small" id="wsClose">Close</button></div>`);
+  $('#wsClose').onclick = closeSheet;
+  const pIn = $('#pIn');
+  loadPuter().then(async p => {
+    const signed = !!p.auth.isSignedIn();
+    if (on && signed) { $('#pStatus').textContent = 'On. Signed in to Puter.'; pIn.textContent = 'Search pending books now'; pIn.disabled = false;
+      pIn.onclick = () => { const n = retryPending(true); closeSheet(); toast(n ? `Searching for ${n} book(s)…` : 'No pending books'); }; return; }
+    if (on && !signed) $('#pStatus').textContent = 'On, but signed out of Puter. Sign in again.';
+    pIn.textContent = 'Sign in with Puter (free)'; pIn.disabled = false;
+    pIn.onclick = async () => {
+      try { await p.auth.signIn(); } catch (e) { return toast('Sign-in cancelled or blocked: ' + errText(e), 4000); }
+      if (!p.auth.isSignedIn()) return toast('Not signed in');
+      try { localStorage.setItem('puterOn', '1'); } catch (_) {}
+      closeSheet(); const n = retryPending(true);
+      toast(n ? `Web search on. Searching ${n} pending book(s)…` : 'Web search on', 3500);
+    };
+  }).catch(() => { $('#pStatus').textContent = "Couldn't load Puter (no internet?). Try again later."; pIn.textContent = 'Unavailable'; });
+  if ($('#pOff')) $('#pOff').onclick = () => { try { localStorage.removeItem('puterOn'); } catch (_) {} closeSheet(); toast('Free web search turned off'); };
+  if ($('#keyOff')) $('#keyOff').onclick = () => { try { localStorage.removeItem('aiKey'); } catch (_) {} closeSheet(); toast('Key removed'); };
+  $('#keySave').onclick = () => {
+    const k = $('#keyIn').value.trim();
+    try { k ? localStorage.setItem('aiKey', k) : localStorage.removeItem('aiKey'); } catch (_) {}
+    closeSheet(); toast(k ? 'Key saved. Searching pending books…' : 'Key removed'); if (k) retryPending(true);
+  };
+}
+
+/* ---------- Shared from Amazon / Flipkart / Chrome (Android share menu) ---------- */
+function handleShare() {
+  const u = new URL(location.href); if (!['title', 'text', 'url'].some(k => u.searchParams.has(k))) return;
+  const shared = ['title', 'text', 'url'].map(k => u.searchParams.get(k) || '').filter(Boolean).join('\n');
+  history.replaceState(null, '', location.pathname);
+  if (!shared.trim()) return;
+  const d = parsePasted(shared);
+  const pend = books.filter(b => b.pending || isPlaceholder(b)).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 8);
+  openSheet(`<h2>Add shared details</h2>
+    <div class="lead">From the shared page: <b>${esc(d.title || 'no title found')}</b>${d.authors ? ' by ' + esc(d.authors) : ''}</div>
+    ${pend.length ? '<div class="bsub">Which book is this?</div>' + pend.map(b => `<button type="button" class="match" data-id="${b.id}">${coverHTML(b)}<span><b>${esc(isPlaceholder(b) ? 'Unknown book' : b.title)}</b><br><small>ISBN ${esc(b.isbn || '–')}</small></span></button>`).join('') : ''}
+    <div class="actions"><button class="btn light small" id="shCancel">Cancel</button><button class="btn primary small" id="shNew">Add as a new book</button></div>`);
+  $('#shCancel').onclick = closeSheet;
+  const open = b => { closeSheet(); showForm(b, { heading: 'Check the details', isNew: !books.some(x => x.id === b.id), tools: true });
+    $('#pasteIn').value = shared; $('#pasteGo').click(); };
+  $('#shNew').onclick = () => open({ id: 'b' + Date.now().toString(36), status: 'unread', copies: 1, isbn: d.isbn || '' });
+  document.querySelectorAll('#sheet .match').forEach(el => el.onclick = () => open(books.find(b => b.id === el.dataset.id)));
+}
+
 $('#importInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
@@ -971,7 +1225,7 @@ $('#importInput').onchange = async e => {
 };
 
 /* ---------- Start ---------- */
-reload().then(() => retryPending(false)).catch(() => { $('#list').innerHTML = '<div class="empty"><b>Storage unavailable</b>This browser is blocking local storage (private/incognito mode?).</div>'; });
+reload().then(() => { handleShare(); retryPending(false); }).catch(() => { $('#list').innerHTML = '<div class="empty"><b>Storage unavailable</b>This browser is blocking local storage (private/incognito mode?).</div>'; });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
