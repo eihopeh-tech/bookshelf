@@ -1,13 +1,13 @@
 {
-  "name": "Bookshelf – Book Catalogue",
+  "name": "Bookshelf",
   "short_name": "Bookshelf",
-  "description": "Scan book barcodes and keep a catalogue of your library.",
+  "description": "Your personal library, one barcode at a time.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f7f2ea",
-  "theme_color": "#7a2e1f",
+  "background_color": "#fbf8ff",
+  "theme_color": "#fbf8ff",
   "icons": [
     {
       "src": "icon-192.png",
@@ -21,14 +21,5 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
-  ],
-  "share_target": {
-    "action": "./index.html",
-    "method": "GET",
-    "params": {
-      "title": "title",
-      "text": "text",
-      "url": "url"
-    }
-  }
+  ]
 }

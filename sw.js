@@ -1,7 +1,7 @@
 // Service worker: lets the app open offline and keeps book covers cached.
-const SHELL = 'bookshelf-shell-v2';
+const SHELL = 'bookshelf-shell-v3';
 const COVERS = 'bookshelf-covers-v1';
-const SHELL_FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const SHELL_FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './google-sans-flex.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));

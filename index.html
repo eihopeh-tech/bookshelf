@@ -3,184 +3,294 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#7a2e1f">
+<meta name="theme-color" content="#fbf8ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121318" media="(prefers-color-scheme: dark)">
 <title>Bookshelf</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="google-sans-flex.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  @font-face{font-family:"Google Sans Flex";src:url("google-sans-flex.woff2") format("woff2");font-weight:100 1000;font-display:swap}
   :root{
-    --bg:#f7f2ea; --card:#fffdf9; --ink:#2b2420; --muted:#7b6f66; --line:#e6ddd0;
-    --accent:#7a2e1f; --accent-2:#a8492f; --ok:#3d6b4a; --warn:#a86a12; --danger:#a12a2a;
-    --serif:"Times New Roman", Times, Georgia, serif;
-    --sans:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --r:14px;
+    color-scheme:light dark;
+    --font:"Google Sans Flex","Google Sans",Roboto,system-ui,sans-serif;
+    --primary:#4d5c92;--on-primary:#fff;--primary-container:#dce1ff;--on-primary-container:#344479;
+    --secondary-container:#dee1f9;--on-secondary-container:#424659;
+    --tertiary-container:#ffd7f1;--on-tertiary-container:#5c3c57;
+    --surface:#fbf8ff;--sc-lowest:#fff;--sc-low:#f5f2fa;--sc:#efedf4;--sc-high:#e9e7ef;--sc-highest:#e3e1e9;
+    --on-surface:#1b1b21;--on-surface-variant:#46464f;--outline:#767680;--outline-variant:#c6c5d0;
+    --inverse-surface:#303036;--inverse-on-surface:#f2eff7;--inverse-primary:#b6c4ff;
+    --error:#ba1a1a;--error-container:#ffdad6;--on-error-container:#93000a;
+    --ok-container:#c9ebd5;--on-ok-container:#0f5132;--warn-container:#ffe1b8;--on-warn-container:#5c3d00;
+    --scrim:rgba(0,0,0,.32);
+    --ease:cubic-bezier(.2,0,0,1);--decel:cubic-bezier(.05,.7,.1,1);--spring:cubic-bezier(.34,1.4,.64,1);
   }
+  @media (prefers-color-scheme:dark){:root{
+    --primary:#b6c4ff;--on-primary:#1d2d61;--primary-container:#354479;--on-primary-container:#dce1ff;
+    --secondary-container:#424659;--on-secondary-container:#dee1f9;--tertiary-container:#5c3c57;--on-tertiary-container:#ffd7f1;
+    --surface:#121318;--sc-lowest:#0d0e13;--sc-low:#1b1b21;--sc:#1f1f25;--sc-high:#29292f;--sc-highest:#34343a;
+    --on-surface:#e4e1e9;--on-surface-variant:#c6c5d0;--outline:#90909a;--outline-variant:#46464f;
+    --inverse-surface:#e4e1e9;--inverse-on-surface:#303036;--inverse-primary:#4d5c92;
+    --error:#ffb4ab;--error-container:#93000a;--on-error-container:#ffdad6;
+    --ok-container:#1f4d33;--on-ok-container:#b4f1c9;--warn-container:#5c3d00;--on-warn-container:#ffddb0;--scrim:rgba(0,0,0,.55);
+  }}
   *{box-sizing:border-box}
-  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-tap-highlight-color:transparent}
-  body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-  button,input,select,textarea{font:inherit;color:inherit}
-  header{position:sticky;top:0;z-index:5;background:var(--accent);color:#fff;
-    padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
-  .hrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  h1{font-family:var(--serif);font-weight:700;font-size:24px;margin:0;letter-spacing:.2px}
-  .count{font-size:13px;opacity:.85}
-  .iconbtn{background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:10px;padding:8px 10px;font-size:14px}
-  .search{margin-top:10px;display:flex;gap:8px}
-  .search input{flex:1;border:0;border-radius:10px;padding:10px 12px;font-size:15px;color:var(--ink)}
-  .filters{display:flex;gap:8px;padding:10px 16px;overflow-x:auto;scrollbar-width:none}
+  html{-webkit-text-size-adjust:100%}
+  html,body{margin:0;background:var(--surface);color:var(--on-surface);font-family:var(--font);-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+  body{padding-bottom:calc(120px + env(safe-area-inset-bottom));font-size:16px;line-height:1.45;letter-spacing:.1px}
+  button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+  button{cursor:pointer}
+  .ic{width:24px;height:24px;fill:currentColor;flex:none;display:block}
+  .rp{position:relative;overflow:hidden;isolation:isolate}
+  .rip{position:absolute;border-radius:50%;pointer-events:none;background:currentColor;opacity:.14;transform:scale(0);animation:rip .6s var(--ease) forwards;z-index:-1}
+  @keyframes rip{60%{opacity:.14}to{transform:scale(1);opacity:0}}
+
+  /* Top app bar + search */
+  .appbar{position:sticky;top:0;z-index:5;background:var(--surface);padding:calc(6px + env(safe-area-inset-top)) 16px 4px;transition:background .3s var(--ease)}
+  .appbar.lift{background:var(--sc)}
+  .hrow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:64px}
+  h1{font-size:30px;font-weight:420;letter-spacing:-.3px;line-height:38px;margin:0}
+  .count{font-size:14px;color:var(--on-surface-variant);margin-top:1px}
+  .iconbtn{width:48px;height:48px;border-radius:50%;border:0;background:transparent;color:var(--on-surface-variant);display:grid;place-items:center;flex:none}
+  .searchbar{display:flex;align-items:center;gap:14px;height:56px;border-radius:28px;background:var(--sc-high);padding:0 18px;margin:6px 0 8px;color:var(--on-surface-variant);transition:background .2s}
+  .searchbar:focus-within{background:var(--sc-highest)}
+  .searchbar input{flex:1;min-width:0;border:0;background:transparent;outline:0;font-size:16px;color:var(--on-surface)}
+  .searchbar input::placeholder{color:var(--on-surface-variant)}
+  .searchbar input::-webkit-search-cancel-button{display:none}
+  .filters{display:flex;gap:8px;padding:4px 16px 14px;overflow-x:auto;scrollbar-width:none}
   .filters::-webkit-scrollbar{display:none}
-  .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
-  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-  select.chip{appearance:none;padding-right:12px}
-  main{padding:4px 12px}
-  .book{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);
-    padding:10px;margin:8px 0;align-items:flex-start;cursor:pointer}
-  .cover{width:56px;height:84px;border-radius:4px;flex:none;object-fit:cover;background:#e9e0d2;
-    display:flex;align-items:center;justify-content:center;font-family:var(--serif);color:var(--muted);font-size:22px;overflow:hidden}
+  .chip{height:32px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--outline-variant);background:transparent;border-radius:10px;padding:0 14px;
+    font-size:14px;font-weight:500;color:var(--on-surface-variant);white-space:nowrap;flex:none;transition:background .25s var(--ease),color .25s,border-color .25s,padding .25s var(--ease),border-radius .3s var(--spring)}
+  .chip .ic{width:18px;height:18px;margin-left:-2px;display:none}
+  .chip.on{background:var(--secondary-container);color:var(--on-secondary-container);border-color:transparent;padding-left:10px}
+  .chip.on .ic{display:block}
+  .chip:active{border-radius:16px}
+  select.chip{appearance:none;-webkit-appearance:none;padding-right:34px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23767680'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 8px center/20px}
+
+  /* Library list: grouped, Pixel-style */
+  main{padding:0 16px}
+  .book{display:flex;gap:16px;align-items:center;background:var(--sc-low);padding:12px 16px;margin:0 0 3px;border-radius:6px;cursor:pointer;transition:background .2s var(--ease),border-radius .3s var(--spring)}
+  .book:first-child{border-top-left-radius:26px;border-top-right-radius:26px}
+  .book:last-child{border-bottom-left-radius:26px;border-bottom-right-radius:26px}
+  .book:active{background:var(--sc-high)}
+  .cover{width:52px;height:76px;border-radius:10px;flex:none;object-fit:cover;background:var(--primary-container);color:var(--on-primary-container);
+    display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:500;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.14)}
   .bmeta{min-width:0;flex:1}
-  .btitle{font-family:var(--serif);font-size:17px;font-weight:700;line-height:1.2;margin:2px 0 3px}
-  .bauth{font-size:14px;color:var(--ink);opacity:.85}
-  .bsub{font-size:12.5px;color:var(--muted);margin-top:4px}
-  .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-  .tag{font-size:11.5px;border-radius:999px;padding:2px 8px;background:#efe6d8;color:#5a4d43}
-  .tag.read{background:#dfeee2;color:var(--ok)} .tag.reading{background:#f6ead2;color:var(--warn)}
-  .tag.lent{background:#f3dcdc;color:var(--danger)}
-  .empty{text-align:center;color:var(--muted);padding:48px 24px;line-height:1.5}
-  .empty b{font-family:var(--serif);font-size:20px;color:var(--ink);display:block;margin-bottom:6px}
-  .fab .btn{white-space:nowrap}
-  .fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));
-    display:flex;gap:10px;z-index:6}
-  .btn{border:0;border-radius:999px;padding:14px 20px;font-weight:600;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
-  .btn.primary{background:var(--accent);color:#fff}
-  .btn.light{background:var(--card);color:var(--ink);border:1px solid var(--line)}
-  .btn.small{padding:10px 14px;font-size:14px;box-shadow:none}
-  .btn.danger{background:var(--danger);color:#fff;box-shadow:none}
-  /* Overlays */
-  .overlay{position:fixed;inset:0;z-index:20;display:none}
-  .overlay.show{display:block}
-  #scanner{background:#000}
+  .btitle{font-size:16.5px;font-weight:500;line-height:1.3;margin:0 0 2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .bauth{font-size:14px;color:var(--on-surface-variant)}
+  .bsub{font-size:13px;color:var(--on-surface-variant);margin-top:3px}
+  .bsub a{color:var(--primary)}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .tag{font-size:12px;font-weight:500;letter-spacing:.3px;border-radius:8px;padding:3px 9px;background:var(--sc-highest);color:var(--on-surface-variant);display:inline-flex;align-items:center;gap:4px}
+  .tag.read,.tag.found{background:var(--ok-container);color:var(--on-ok-container)}
+  .tag.reading{background:var(--primary-container);color:var(--on-primary-container)}
+  .tag.lent{background:var(--tertiary-container);color:var(--on-tertiary-container)}
+  .tag.pending{background:var(--warn-container);color:var(--on-warn-container)}
+  .empty{text-align:center;color:var(--on-surface-variant);padding:56px 28px;line-height:1.55;font-size:15px}
+  .empty .badge{width:88px;height:88px;border-radius:30px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;margin:0 auto 22px}
+  .empty .badge .ic{width:44px;height:44px}
+  .empty b{font-size:22px;font-weight:450;color:var(--on-surface);display:block;margin-bottom:6px}
+
+  /* FABs */
+  .fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:14px;z-index:6}
+  .efab{height:56px;border:0;border-radius:18px;padding:0 20px 0 16px;display:inline-flex;align-items:center;gap:12px;font-size:16px;font-weight:500;
+    background:var(--primary-container);color:var(--on-primary-container);box-shadow:0 4px 10px rgba(0,0,0,.14),0 1px 3px rgba(0,0,0,.18);
+    transition:padding .3s var(--ease),border-radius .35s var(--spring),box-shadow .2s}
+  .efab .lbl{max-width:140px;overflow:hidden;white-space:nowrap;transition:max-width .3s var(--ease),opacity .2s}
+  .efab.compact{padding:0 16px}.efab.compact .lbl{max-width:0;opacity:0;margin-left:-12px}
+  .efab:active{border-radius:28px}
+  .sfab{width:48px;height:48px;border:0;border-radius:14px;display:grid;place-items:center;background:var(--secondary-container);color:var(--on-secondary-container);
+    box-shadow:0 3px 8px rgba(0,0,0,.12);transition:border-radius .35s var(--spring)}
+  .sfab:active{border-radius:24px}
+
+  /* Buttons (expressive: corners tighten when pressed) */
+  .btn{min-height:44px;border:0;border-radius:22px;padding:0 22px;font-size:14.5px;font-weight:500;letter-spacing:.2px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    text-decoration:none;transition:border-radius .3s var(--spring),background .2s,opacity .2s}
+  .btn:active{border-radius:12px}
+  .btn .ic{width:20px;height:20px}
+  .btn.primary{background:var(--primary);color:var(--on-primary)}
+  .btn.tonal{background:var(--secondary-container);color:var(--on-secondary-container)}
+  .btn.light{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 1px var(--outline-variant)}
+  .btn.text{background:transparent;color:var(--primary);padding:0 14px}
+  .btn.danger{background:transparent;color:var(--error);padding:0 14px}
+  .btn:disabled{opacity:.38;pointer-events:none}
+
+  /* Scanner */
+  #scanner{position:fixed;inset:0;z-index:20;background:#000;display:none;color:#fff}
+  #scanner.show{display:block;animation:fadein .25s var(--ease)}
+  @keyframes fadein{from{opacity:0}}
   #scanner video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-  .reticle{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid rgba(255,255,255,.9);border-radius:16px;
-    box-shadow:0 0 0 9999px rgba(0,0,0,.45)}
-  .reticle::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:#ff5a3c;animation:scan 1.6s ease-in-out infinite}
-  @keyframes scan{0%,100%{transform:translateY(-34px)}50%{transform:translateY(34px)}}
-  .scantop{position:absolute;top:0;left:0;right:0;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;
-    display:flex;justify-content:space-between;align-items:center;color:#fff}
-  .scanhint{position:absolute;left:0;right:0;top:calc(38% - 46px);text-align:center;color:#fff;font-size:14px;padding:0 20px}
-  .scanbottom{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(22px + env(safe-area-inset-bottom));
-    display:flex;flex-direction:column;gap:10px;align-items:center}
-  .scanstatus{color:#fff;font-size:14px;min-height:20px;text-align:center}
+  .reticle{position:absolute;left:9%;right:9%;top:36%;height:22%;border-radius:28px;box-shadow:0 0 0 9999px rgba(0,0,0,.55)}
+  .reticle::before{content:"";position:absolute;inset:0;border-radius:28px;border:2.5px solid rgba(255,255,255,.92)}
+  .reticle::after{content:"";position:absolute;left:10%;right:10%;top:50%;height:2px;border-radius:2px;background:#fff;box-shadow:0 0 12px 2px rgba(182,196,255,.9);animation:scan 2s var(--ease) infinite}
+  @keyframes scan{0%,100%{transform:translateY(-30px);opacity:.5}50%{transform:translateY(30px);opacity:1}}
+  .scantop{position:absolute;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:flex;justify-content:space-between;align-items:center}
+  .scantop .iconbtn{background:rgba(32,32,36,.55);color:#fff;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .scantop .iconbtn.on{background:#fff;color:#1b1b21}
+  .scanhint{position:absolute;left:0;right:0;top:calc(36% - 44px);text-align:center;font-size:15px;font-weight:450;padding:0 24px;opacity:.92}
+  .scanbottom{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:16px;border-radius:28px;
+    background:rgba(24,24,28,.72);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);display:flex;flex-direction:column;gap:14px}
+  .scanstatus{font-size:15px;min-height:22px;text-align:center}
   .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-  .toggle{color:#fff;font-size:13px;display:flex;align-items:center;gap:6px}
-  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:var(--card);
-    border-radius:20px 20px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.25)}
-  .backdrop{position:absolute;inset:0;background:rgba(30,20,15,.45)}
-  .sheet h2{font-family:var(--serif);margin:0 0 4px;font-size:21px}
-  .sheet .lead{color:var(--muted);font-size:13px;margin-bottom:12px}
-  .preview{display:flex;gap:12px;margin-bottom:12px}
-  .preview .cover{width:72px;height:108px}
-  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.4px}
-  input.f,select.f,textarea.f{width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-size:15px}
-  textarea.f{min-height:70px;resize:vertical}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
-  .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
-  .notice{background:#fbf0d9;color:#6b4a0e;border-radius:10px;padding:10px 12px;font-size:13.5px;margin:6px 0 10px}
-  .notice.err{background:#f6dede;color:#7a1f1f}
-  .desc{font-size:13.5px;line-height:1.45;color:#4a3f38;margin-top:8px;max-height:7.5em;overflow:auto}
-  .menu a,.menu button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);
-    padding:14px 4px;font-size:15px;color:var(--ink);text-decoration:none}
-  .toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);
-    background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:40;opacity:0;
-    transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
-  .toast.show{opacity:1}
-  .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;
-    animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  .scanbottom .btn.tonal{background:rgba(255,255,255,.14);color:#fff}
+  .toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14.5px;margin:0;color:inherit;text-transform:none;letter-spacing:.1px}
+  .toggle small{display:block;opacity:.7;font-size:12.5px}
+  input.switch{appearance:none;-webkit-appearance:none;width:52px;height:32px;border-radius:16px;margin:0;flex:none;position:relative;cursor:pointer;
+    background:var(--sc-highest);box-shadow:inset 0 0 0 2px var(--outline);transition:background .25s var(--ease),box-shadow .25s}
+  input.switch::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;left:8px;top:8px;background:var(--outline);transition:all .3s var(--spring)}
+  input.switch:checked{background:var(--primary);box-shadow:none}
+  input.switch:checked::after{width:24px;height:24px;left:24px;top:4px;background:var(--on-primary)}
+  input.switch:active::after{width:28px;height:28px;top:2px}
+  #scanner input.switch:not(:checked){background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
+  #scanner input.switch:not(:checked)::after{background:rgba(255,255,255,.75)}
+
+  /* Bottom sheet */
+  .overlay{position:fixed;inset:0;z-index:30;visibility:hidden;transition:visibility 0s linear .4s}
+  .overlay.show{visibility:visible;transition-delay:0s}
+  .backdrop{position:absolute;inset:0;background:var(--scrim);opacity:0;transition:opacity .35s var(--ease)}
+  .overlay.show .backdrop{opacity:1}
+  .sheet{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;overscroll-behavior:contain;background:var(--sc-low);
+    border-radius:28px 28px 0 0;padding:0 24px calc(24px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .38s var(--ease)}
+  .overlay.show .sheet{transform:none;transition:transform .5s var(--decel)}
+  .sheet::before{content:"";display:block;width:32px;height:4px;border-radius:2px;background:var(--on-surface-variant);opacity:.4;margin:14px auto 18px}
+  @media (min-width:640px){.sheet{left:50%;right:auto;width:600px;margin-left:-300px}}
+  .sheet h2{font-size:24px;font-weight:420;letter-spacing:-.1px;line-height:32px;margin:0 0 6px}
+  .sheet h3{font-size:14px;font-weight:500;color:var(--primary);letter-spacing:.2px;margin:20px 0 6px}
+  .sheet .lead{color:var(--on-surface-variant);font-size:14.5px;margin-bottom:16px}
+  .preview{display:flex;gap:16px;margin:4px 0 14px;align-items:flex-start}
+  .preview .cover{width:76px;height:112px;border-radius:12px;font-size:28px}
+  .preview .btitle{font-size:19px;-webkit-line-clamp:3}
+  label{display:block;font-size:12.5px;font-weight:500;color:var(--on-surface-variant);margin:14px 0 6px 4px;letter-spacing:.3px}
+  input.f,select.f,textarea.f{width:100%;min-height:52px;border:0;background:var(--sc-highest);border-radius:14px;padding:14px 16px;font-size:16px;color:var(--on-surface);outline:0;
+    box-shadow:inset 0 0 0 1px transparent;transition:box-shadow .2s,background .2s}
+  input.f:focus,select.f:focus,textarea.f:focus{box-shadow:inset 0 0 0 2px var(--primary);background:var(--sc-high)}
+  select.f{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23767680'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:22px;padding-right:40px}
+  textarea.f{min-height:84px;resize:vertical}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  .actions{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:22px;flex-wrap:wrap}
+  .actions .spacer{flex:1}
+  .notice{background:var(--sc-high);color:var(--on-surface);border-radius:18px;padding:14px 16px;font-size:14px;margin:4px 0 12px;line-height:1.5}
+  .notice.warn{background:var(--warn-container);color:var(--on-warn-container)}
+  .notice.err{background:var(--error-container);color:var(--on-error-container)}
+  .notice.ok{background:var(--ok-container);color:var(--on-ok-container)}
+  .desc{font-size:14px;line-height:1.55;color:var(--on-surface-variant);margin-top:8px;max-height:8em;overflow:auto}
+  .menu{background:var(--sc-lowest);border-radius:24px;padding:6px;margin:0 0 4px}
+  .menu button,.menu a{display:flex;align-items:center;gap:16px;width:100%;min-height:56px;text-align:left;background:none;border:0;border-radius:18px;
+    padding:8px 14px;font-size:16px;color:var(--on-surface);text-decoration:none}
+  .menu button .ic,.menu a .ic{color:var(--on-surface-variant)}
+  .menu button small{display:block;font-size:13px;color:var(--on-surface-variant);margin-top:1px}
+  .menu button.hl .ic{color:var(--primary)}
+  .menu .toggle{padding:8px 14px;min-height:56px;font-size:16px}
+  .toast{position:fixed;left:16px;right:16px;margin:0 auto;max-width:560px;bottom:calc(150px + env(safe-area-inset-bottom));background:var(--inverse-surface);color:var(--inverse-on-surface);
+    padding:14px 18px;border-radius:12px;font-size:14.5px;z-index:40;opacity:0;transform:translateY(16px) scale(.98);transition:opacity .2s,transform .35s var(--decel);
+    pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.22)}
+  .toast.show{opacity:1;transform:none}
+  body.sheet-open .toast{bottom:calc(20px + env(safe-area-inset-bottom))}
+  .spin{display:inline-block;width:16px;height:16px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px;margin-right:8px}
   @keyframes sp{to{transform:rotate(360deg)}}
-  .muted{color:var(--muted)}
-  .tools{background:#fff8ec;border:1px solid #ead9bd;border-radius:12px;padding:10px;margin:10px 0}
-  .tools .tl{font-size:13px;margin-bottom:8px}
-  .tools .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-  .tools .row a{text-decoration:none}
-  .tools textarea{min-height:64px;margin-top:4px}
-  .match{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #e3d6c3;border-radius:10px;padding:8px;margin:6px 0;font:inherit;color:inherit}
-  .match img,.match .noimg,.match .cover{width:40px;height:58px;object-fit:cover;border-radius:4px;background:#eee;flex:none}
-  .steps{margin:8px 0 6px 18px;padding:0}.steps li{margin:3px 0}
-  .steprow{padding:10px 0;border-bottom:1px solid #eee3d3}
-  table.kv{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
-  table.kv th{text-align:left;color:#7a6a58;font-weight:500;padding:5px 8px 5px 0;width:34%;vertical-align:top}
-  table.kv td{padding:5px 0;border-bottom:1px solid #f0e6d8}
-  .tag.found{background:#e3f1e0;color:#2d6a2a}
-  details.tools summary{font-weight:600;cursor:pointer}
+  .muted{color:var(--on-surface-variant)}
+  .match{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;background:var(--sc-lowest);border:0;border-radius:18px;padding:10px;margin:6px 0;font-size:14px;line-height:1.4}
+  .match img,.match .noimg,.match .cover{width:42px;height:62px;object-fit:cover;border-radius:8px;background:var(--sc-highest);flex:none;font-size:16px}
+  table.kv{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:14.5px;background:var(--sc-lowest);border-radius:18px;overflow:hidden}
+  table.kv th{text-align:left;color:var(--on-surface-variant);font-weight:500;padding:11px 8px 11px 16px;width:32%;vertical-align:top}
+  table.kv td{padding:11px 16px 11px 0}
+  table.kv tr+tr th,table.kv tr+tr td{border-top:1px solid var(--sc-high)}
+  .pager{font-size:13px;color:var(--on-surface-variant);font-weight:500;letter-spacing:.3px}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
 
-<header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 4h4V2H1v6h2zM3 16H1v6h6v-2H3zM21 2h-6v2h4v4h2zM21 20h-4v2h6v-6h-2zM6 6h1.5v12H6zM9 6h1v12H9zM11.5 6H14v12h-2.5zM15.5 6h1v12h-1zM17.5 6H18v12h-.5z"/></symbol>
+  <symbol id="i-flash" viewBox="0 0 24 24"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><path d="M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM8 19H4v-4h4v4zm0-6H4V9h4v4zm6 6h-4v-4h4v4zm0-6h-4V9h4v4zm6 6h-4v-4h4v4zm0-6h-4V9h4v4z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></symbol>
+  <symbol id="i-fact" viewBox="0 0 24 24"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1s-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></symbol>
+  <symbol id="i-vibrate" viewBox="0 0 24 24"><path d="M0 15h2V9H0v6zm3 2h2V7H3v10zm19-8v6h2V9h-2zm-3 8h2V7h-2v10zM16.5 3h-9C6.67 3 6 3.67 6 4.5v15c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5v-15c0-.83-.67-1.5-1.5-1.5zM16 19H8V5h8v14z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></symbol>
+</svg>
+
+<header class="appbar" id="appbar">
   <div class="hrow">
     <div>
       <h1>Bookshelf</h1>
       <div class="count" id="count">0 books</div>
     </div>
-    <button class="iconbtn" id="menuBtn" aria-label="Menu">☰ Menu</button>
+    <button class="iconbtn rp" id="menuBtn" aria-label="More options"><svg class="ic"><use href="#i-more"/></svg></button>
   </div>
-  <div class="search">
-    <input id="q" type="search" placeholder="Search title, author, ISBN, shelf…" autocomplete="off">
-  </div>
+  <label class="searchbar" style="margin:6px 0 8px;font-size:16px;font-weight:400;letter-spacing:.1px">
+    <svg class="ic"><use href="#i-search"/></svg>
+    <input id="q" type="search" placeholder="Search your library" autocomplete="off" aria-label="Search your library">
+  </label>
 </header>
 
 <div class="filters" id="filters">
-  <button class="chip on" data-status="">All</button>
-  <button class="chip" data-status="unread">Unread</button>
-  <button class="chip" data-status="reading">Reading</button>
-  <button class="chip" data-status="read">Read</button>
-  <button class="chip" data-status="lent">Lent out</button>
+  <button class="chip rp on" data-status=""><svg class="ic"><use href="#i-check"/></svg>All</button>
+  <button class="chip rp" data-status="unread"><svg class="ic"><use href="#i-check"/></svg>Unread</button>
+  <button class="chip rp" data-status="reading"><svg class="ic"><use href="#i-check"/></svg>Reading</button>
+  <button class="chip rp" data-status="read"><svg class="ic"><use href="#i-check"/></svg>Read</button>
+  <button class="chip rp" data-status="lent"><svg class="ic"><use href="#i-check"/></svg>Lent out</button>
+  <button class="chip rp" data-status="pending"><svg class="ic"><use href="#i-check"/></svg>Pending</button>
   <select class="chip" id="sort" aria-label="Sort">
-    <option value="added">Sort: Recently added</option>
-    <option value="title">Sort: Title</option>
-    <option value="author">Sort: Author</option>
-    <option value="year">Sort: Year</option>
-    <option value="shelf">Sort: Shelf</option>
+    <option value="added">Recently added</option>
+    <option value="title">Title</option>
+    <option value="author">Author</option>
+    <option value="year">Year</option>
+    <option value="shelf">Shelf</option>
   </select>
 </div>
 
 <main id="list"></main>
 
 <div class="fab">
-  <button class="btn light" id="manualBtn">＋ No barcode</button>
-  <button class="btn primary" id="scanBtn">▣ Scan book</button>
+  <button class="sfab rp" id="manualBtn" aria-label="Add without a barcode"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+  <button class="efab rp" id="scanBtn"><svg class="ic"><use href="#i-scan"/></svg><span class="lbl">Scan</span></button>
 </div>
 
 <!-- Scanner -->
-<div class="overlay" id="scanner">
+<div id="scanner">
   <video id="video" playsinline muted></video>
   <div class="reticle"></div>
   <div class="scantop">
-    <button class="iconbtn" id="closeScan">✕ Close</button>
-    <button class="iconbtn" id="torchBtn" style="display:none">⚡ Light</button>
+    <button class="iconbtn rp" id="closeScan" aria-label="Close scanner"><svg class="ic"><use href="#i-close"/></svg></button>
+    <button class="iconbtn rp" id="torchBtn" style="display:none" aria-label="Torch"><svg class="ic"><use href="#i-flash"/></svg></button>
   </div>
-  <div class="scanhint">Point at the barcode on the back cover</div>
+  <div class="scanhint">Align the barcode on the back cover</div>
   <div class="scanbottom">
     <div class="scanstatus" id="scanStatus"></div>
-    <label class="toggle" style="text-transform:none;margin:0;color:#fff;font-size:13px;letter-spacing:0">
-      <input type="checkbox" id="quickMode"> Quick mode: save automatically and keep scanning
-    </label>
+    <label class="toggle"><span>Quick mode<small>Save each book instantly and keep scanning</small></span>
+      <input type="checkbox" class="switch" id="quickMode"></label>
     <div class="row">
-      <button class="btn light small" id="photoBtn">No barcode? Photograph the ISBN</button>
-      <button class="btn light small" id="typeInsteadBtn">Type ISBN</button>
+      <button class="btn tonal rp" id="photoBtn"><svg class="ic"><use href="#i-camera"/></svg>ISBN photo</button>
+      <button class="btn tonal rp" id="typeInsteadBtn"><svg class="ic"><use href="#i-keyboard"/></svg>Type ISBN</button>
     </div>
     <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
   </div>
 </div>
 
-<!-- Generic sheet -->
+<!-- Bottom sheet -->
 <div class="overlay" id="sheetWrap">
   <div class="backdrop" id="backdrop"></div>
-  <div class="sheet" id="sheet"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
 </div>
 
 <input type="file" id="importInput" accept=".json,application/json" hidden>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script>
 "use strict";
@@ -355,267 +465,6 @@ async function fromLoC(isbn) {                    // Library of Congress
     language: txt(r.language) };
 }
 
-/* Free web search (Amazon.in, Flipkart, Google, publishers) through the user's own Puter account. */
-const PUTER_SRC = 'https://js.puter.com/v2/';
-const PUTER_MODELS = [
-  { model: 'openai/gpt-6-luna', tools: [{ type: 'web_search' }] },
-  { model: 'openai/gpt-5.2-chat', tools: [{ type: 'web_search' }] },
-  { model: 'openrouter:perplexity/sonar' }
-];
-function puterWanted() { try { return localStorage.getItem('puterOn') === '1'; } catch (_) { return false; } }
-let puterP = null;
-function loadPuter() {
-  if (window.puter) return Promise.resolve(window.puter);
-  if (!puterP) puterP = loadScript(PUTER_SRC).then(() => window.puter).catch(e => { puterP = null; throw e; });
-  return puterP;
-}
-async function puterSignedIn() { try { const p = await loadPuter(); return !!p.auth.isSignedIn(); } catch (_) { return false; } }
-const errText = e => (e && (e.error && e.error.message || e.message)) || (typeof e === 'string' ? e : JSON.stringify(e));
-function withTimeout(pr, ms) { return Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]); }
-function lookupPrompt(isbn) {
-  const i10 = to10(isbn);
-  return `Find the bibliographic details of the printed book with ISBN ${isbn}${i10 ? ` (ISBN-10 ${i10})` : ''}.
-Search the web: Amazon.in, Flipkart, Google Books, Bookswagon, Sapna Online, Kitab Khana, DC Books, the publisher's own site, Goodreads, WorldCat and library catalogues.
-Only report a book if a page you found explicitly lists this exact ISBN. Do not guess.
-Reply with ONLY one JSON object, no other text:
-{"found": true|false, "title": "", "subtitle": "", "authors": [""], "publisher": "", "year": "", "pages": "", "language": "", "subjects": [""], "description": "one or two sentences in your own words", "source_url": ""}`;
-}
-function parseLookup(text) {
-  const m = String(text || '').match(/\{[\s\S]*\}/); if (!m) return null;
-  let d; try { d = JSON.parse(m[0]); } catch (_) { return null; }
-  if (!d.found || !d.title) return null;
-  const list = v => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v || '');
-  return { title: d.title, subtitle: d.subtitle || '', authors: list(d.authors), publisher: d.publisher || '',
-    year: String(d.year || '').replace(/[^0-9]/g, '').slice(0, 4), pages: String(d.pages || '').replace(/[^0-9]/g, ''),
-    language: d.language || '', subjects: list(d.subjects), description: d.description || '', source: d.source_url || '' };
-}
-async function fromPuter(isbn, stage) {
-  if (!puterWanted() || !(await puterSignedIn())) return null;   // never pop up a sign-in window in the background
-  let last = null;
-  for (const opt of PUTER_MODELS) {
-    try {
-      const r = await withTimeout(puter.ai.chat(stage ? stagePrompt(isbn, stage) : lookupPrompt(isbn), opt), 90000);
-      const c = r && r.message && r.message.content;
-      const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => x.text || '').join('\n') : String(r || '');
-      return parseLookup(text) || false;
-    } catch (e) { last = e; }
-  }
-  throw new Error('Web search failed: ' + errText(last));
-}
-/* ---------- Step-by-step web search: Google first, then Amazon. Asks before searching and before saving. ---------- */
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-function getGemini() { try { return localStorage.getItem('geminiKey') || ''; } catch (_) { return ''; } }
-const searchReady = () => !!getGemini() || puterWanted() || !!getKey();
-const webSearchOn = searchReady;
-const STAGE_LABEL = { google: 'Google search', amazon: 'Amazon' };
-function stagePrompt(isbn, stage) {
-  const i10 = to10(isbn);
-  const where = stage === 'amazon'
-    ? `Look only on Amazon (amazon.in first, then amazon.com), for example with the searches: site:amazon.in ${isbn}${i10 ? `, site:amazon.in ${i10}` : ''}. Use only an Amazon product page.`
-    : `Search Google for "${isbn}"${i10 ? ` and for "${i10}"` : ''} and read the results: Google Books, publisher sites, Indian booksellers and library catalogues.`;
-  return `Find the printed book with ISBN ${isbn}${i10 ? ` (ISBN-10 ${i10})` : ''}. ${where}
-Only report a book if a page you found explicitly lists this exact ISBN. Do not guess. Take the title, author, publisher, year and pages from that page.
-Reply with ONLY one JSON object, no other text:
-{"found": true|false, "title": "", "subtitle": "", "authors": [""], "publisher": "", "year": "", "pages": "", "language": "", "subjects": [""], "description": "one or two sentences in your own words", "source_url": ""}`;
-}
-let gemStart = 0;
-async function fromGemini(isbn, stage) {           // Gemini with Grounding with Google Search = a real Google search
-  const key = getGemini(); if (!key) return null;
-  let last = null;
-  for (const model of GEMINI_MODELS.slice(gemStart)) {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 70000);
-    try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: stagePrompt(isbn, stage) }] }], tools: [{ google_search: {} }] })
-      });
-      if (!r.ok) {
-        let m = 'Google search failed (' + r.status + ')';
-        try { const e = await r.json(); if (e.error && e.error.message) m += ': ' + e.error.message; } catch (_) {}
-        last = new Error(m);
-        if (r.status === 404 || (r.status === 400 && !/key/i.test(m))) continue;   // model not available: try the next one
-        throw last;
-      }
-      gemStart = GEMINI_MODELS.indexOf(model);           // remember the model that works
-      const j = await r.json(), c = j.candidates && j.candidates[0];
-      const text = ((c && c.content && c.content.parts) || []).map(x => x.text || '').join('\n');
-      const d = parseLookup(text); if (!d) return false;
-      const web = ((c.groundingMetadata && c.groundingMetadata.groundingChunks) || []).map(x => x.web).filter(Boolean);
-      d.sources = web.slice(0, 4).map(w => ({ url: w.uri, title: w.title || '' }));
-      if (!d.source && web[0]) d.source = web[0].uri;
-      return d;
-    } catch (e) { last = e; if (e.name === 'AbortError') last = new Error('Google search timed out'); else if (!/Google search failed \((404|400)/.test(String(e.message))) throw e; }
-    finally { clearTimeout(t); }
-  }
-  throw last || new Error('Google search failed');
-}
-async function searchStage(isbn, stage) {
-  const errs = [];
-  for (const [name, fn] of [['Gemini', fromGemini], ['Puter', fromPuter], ['Claude', fromAI]]) {
-    try {
-      const d = await fn(isbn, stage);
-      if (d === null) continue;                          // this engine isn't set up
-      if (d && stage === 'amazon') d.onAmazon = /amazon\./i.test(d.source || '') || (d.sources || []).some(x => /amazon/i.test(x.title + ' ' + x.url));
-      return { data: d || null, engine: name };
-    } catch (e) { errs.push(errText(e)); }
-  }
-  return { data: null, err: errs.join(' · ') || 'No search service is set up.' };
-}
-const FIELDS_FOUND = [['title', 'Title'], ['subtitle', 'Subtitle'], ['authors', 'Author(s)'], ['publisher', 'Publisher'], ['year', 'Year'], ['pages', 'Pages'], ['language', 'Language'], ['subjects', 'Subjects']];
-const domainOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
-
-/* One-time setup shown inside the consent sheet and in Menu → Search settings */
-function setupHTML() {
-  return `<div class="tools"><div class="tl"><b>One-time setup.</b> To search Google automatically, the app needs a free Google Gemini API key (Gemini runs the Google search).</div>
-    <div class="row"><a class="btn light small" target="_blank" rel="noopener" href="https://aistudio.google.com/apikey">Get a free key ↗</a></div>
-    <input class="f" id="gKeyIn" type="password" placeholder="Paste the key (starts with AIza…)" autocomplete="off" value="${esc(getGemini())}">
-    <div class="row"><button type="button" class="btn light small" id="gKeySave">Save key</button>
-      <button type="button" class="btn light small" id="pSign">Or sign in with Puter (free)</button></div>
-    <div class="bsub" id="setupMsg"></div></div>`;
-}
-function wireSetup(onReady) {
-  if (!$('#gKeySave')) return;
-  $('#gKeySave').onclick = () => {
-    const k = $('#gKeyIn').value.trim();
-    try { k ? localStorage.setItem('geminiKey', k) : localStorage.removeItem('geminiKey'); } catch (_) {}
-    $('#setupMsg').textContent = k ? 'Key saved on this phone.' : 'Key removed.';
-    if (k && onReady) onReady();
-  };
-  loadPuter().catch(() => {});                    // load early so the sign-in window isn't blocked
-  $('#pSign').onclick = async () => {
-    try { const p = await loadPuter(); await p.auth.signIn(); if (!p.auth.isSignedIn()) throw new Error('not signed in'); }
-    catch (e) { $('#setupMsg').textContent = 'Puter sign-in did not finish: ' + errText(e); return; }
-    try { localStorage.setItem('puterOn', '1'); } catch (_) {}
-    $('#setupMsg').textContent = 'Signed in to Puter. (Puter searches the web, not Google itself.)';
-    if (onReady) onReady();
-  };
-}
-
-/* Consent before searching */
-function askWebSearch(b) {
-  const ready = searchReady();
-  openSheet(`<h2>Search Google and Amazon?</h2>
-    <div class="lead">ISBN ${esc(b.isbn)} isn't in the book catalogues. It is saved in your list as "Details pending".</div>
-    <ol class="steps"><li><b>Google search</b> for this ISBN.</li><li><b>Amazon</b>, only if Google finds nothing.</li></ol>
-    <div class="bsub">Only the ISBN is sent. Nothing is saved until you approve the details found.</div>
-    ${ready ? '' : setupHTML()}
-    <div class="actions"><button class="btn light small" id="wsNo">Not now</button>
-      <button class="btn primary small" id="wsYes" ${ready ? '' : 'disabled'}>Search</button></div>`);
-  $('#wsNo').onclick = () => { closeSheet(); toast('Kept as pending. You can search later from the book or the Menu.', 3500); };
-  $('#wsYes').onclick = () => runWebSearch(b.id);
-  wireSetup(() => { $('#wsYes').disabled = false; });
-}
-
-/* Search Google, then Amazon; show progress; then ask before saving */
-async function runWebSearch(id) {
-  const b = (await allBooks()).find(x => x.id === id); if (!b || !b.isbn) return;
-  const row = (st, html) => { const el = $('#st-' + st); if (el) el.innerHTML = html; };
-  openSheet(`<h2>Searching for ISBN ${esc(b.isbn)}</h2>
-    <div class="steprow" id="st-google"><span class="spin"></span>Step 1 of 2: Google search…</div>
-    <div class="steprow" id="st-amazon" style="opacity:.55">Step 2 of 2: Amazon (only if needed)</div>
-    <div class="actions"><button class="btn light small" id="stCancel">Run in background</button></div>`);
-  $('#stCancel').onclick = closeSheet;
-  running.add(id); render();
-  let found = null; const errs = [];
-  try {
-    for (const st of ['google', 'amazon']) {
-      if (st === 'amazon') { const el = $('#st-amazon'); if (el) el.style.opacity = 1; row('amazon', '<span class="spin"></span>Step 2 of 2: Amazon…'); }
-      const r = await searchStage(b.isbn, st);
-      if (r.data) { found = { ...r, stage: st }; row(st, `✓ ${STAGE_LABEL[st]}: found “${esc(r.data.title)}”`); break; }
-      if (r.err) errs.push(r.err);
-      row(st, `✗ ${STAGE_LABEL[st]}: ${r.err ? 'search failed' : 'nothing found'}`);
-    }
-  } finally { running.delete(id); }
-  const cur = (await allBooks()).find(x => x.id === id); if (!cur) return;
-  cur.webSearched = Date.now();
-  if (found) cur.proposal = { data: found.data, stage: found.stage, engine: found.engine, at: Date.now() };
-  await putBook(cur); await reload();
-  const visible = $('#sheetWrap').classList.contains('show') && $('#st-google');
-  if (found) { if (visible) showReview(cur); else toast(`Details found for ISBN ${cur.isbn}. Tap the book to review.`, 4000); return; }
-  const msg = errs.length ? 'The search could not run: ' + errs[0] : 'Not found on Google or Amazon either.';
-  if (!visible) return toast(msg, 4500);
-  openSheet(`<h2>No details found</h2><div class="notice${errs.length ? ' err' : ''}">${esc(msg)}</div>
-    <div class="lead">The book stays in your list as "Details pending". You can type the details from the cover.</div>
-    <div class="actions"><button class="btn light small" id="nfClose">Close</button><button class="btn primary small" id="nfEdit">Fill in by hand</button></div>`);
-  $('#nfClose').onclick = closeSheet;
-  $('#nfEdit').onclick = () => showForm(cur, { heading: 'Add book details' });
-}
-
-/* Consent after searching: review what was found, then save, edit or discard */
-function showReview(b) {
-  const p = b.proposal; if (!p) return showForm(b, { heading: 'Edit book' });
-  const d = p.data, where = p.stage === 'amazon' && !d.onAmazon ? 'a web search' : STAGE_LABEL[p.stage];
-  const srcs = [d.source ? { url: d.source, title: domainOf(d.source) } : null, ...(d.sources || [])].filter(x => x && x.url)
-    .filter((x, i, a) => a.findIndex(y => y.url === x.url || (y.title || domainOf(y.url)) === (x.title || domainOf(x.url))) === i).slice(0, 4);
-  const preview = { ...b, ...d, cover: d.cover || b.cover || `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false` };
-  openSheet(`<h2>Save these details?</h2>
-    <div class="lead">Found through <b>${esc(where)}</b>${p.engine ? ` (via ${esc(p.engine)})` : ''}. Nothing has been saved yet. Please check them against the book.</div>
-    <div class="preview">${coverHTML(preview)}<div style="min-width:0"><div class="btitle">${esc(d.title)}</div><div class="bauth">${esc(d.authors || '')}</div><div class="bsub">ISBN ${esc(b.isbn)}</div></div></div>
-    <table class="kv">${FIELDS_FOUND.filter(([k]) => d[k]).map(([k, l]) => `<tr><th>${l}</th><td>${esc(d[k])}</td></tr>`).join('')}</table>
-    ${d.description ? `<div class="desc">${esc(d.description)}</div>` : ''}
-    ${srcs.length ? `<div class="bsub">Source: ${srcs.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || domainOf(x.url) || 'link')}</a>`).join(' · ')}</div>` : ''}
-    <div class="actions"><button class="btn danger small" id="rvNo">Discard</button><button class="btn light small" id="rvEdit">Edit first</button>
-      <button class="btn primary small" id="rvYes">Save</button></div>`);
-  const merged = () => {
-    const out = { ...b };
-    for (const [k] of FIELDS_FOUND) if (d[k] && (!out[k] || (k === 'title' && isPlaceholder(out)))) out[k] = d[k];
-    if (d.description && !out.description) out.description = d.description;
-    if (!out.cover) out.cover = preview.cover;
-    out.pending = false; out.filledFrom = where; out.sourceUrl = srcs[0] ? srcs[0].url : '';
-    delete out.proposal; delete out.lookupError; out.updatedAt = Date.now();
-    return out;
-  };
-  $('#rvYes').onclick = async () => { const out = merged(); await saveBook(out); closeSheet(); toast(`Saved “${out.title}”`); };
-  $('#rvEdit').onclick = () => showForm(merged(), { heading: 'Edit before saving', isNew: false });
-  $('#rvNo').onclick = async () => { const cur = { ...b }; delete cur.proposal; await putBook(cur); await reload(); closeSheet(); toast('Discarded. The book stays pending.'); };
-}
-
-/* Many pending books at once (Menu): one consent, then each result is reviewed by tapping the book */
-async function runBatch(ids) {
-  let found = 0;
-  for (let i = 0; i < ids.length; i++) {
-    const b = books.find(x => x.id === ids[i]); if (!b || !b.isbn) continue;
-    toast(`Searching ${i + 1} of ${ids.length}…`, 60000);
-    running.add(b.id); render();
-    let hit = null;
-    try { for (const st of ['google', 'amazon']) { const r = await searchStage(b.isbn, st); if (r.data) { hit = { ...r, stage: st }; break; } if (r.err && /key|quota|429|403|No search/i.test(r.err)) { i = ids.length; break; } } }
-    finally { running.delete(b.id); }
-    const cur = (await allBooks()).find(x => x.id === b.id); if (!cur) continue;
-    cur.webSearched = Date.now();
-    if (hit) { cur.proposal = { data: hit.data, stage: hit.stage, engine: hit.engine, at: Date.now() }; found++; }
-    await putBook(cur); await reload();
-  }
-  toast(found ? `Found details for ${found} book(s). Tap the books marked "Review details" to approve them.` : 'No new details found.', 5000);
-}
-
-/* Optional web search through the Claude API (only if the user adds a key in Menu → Web search). */
-const AI_MODEL = 'claude-haiku-5-5';
-function getKey() { try { return localStorage.getItem('aiKey') || ''; } catch (_) { return ''; } }
-async function fromAI(isbn, stage) {
-  const key = getKey(); if (!key) return null;
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
-  try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST', signal: ctl.signal,
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({
-        model: AI_MODEL, max_tokens: 1500,
-        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4, ...(stage === 'amazon' ? { allowed_domains: ['amazon.in', 'amazon.com'] } : {}) }],
-        messages: [{ role: 'user', content: stage ? stagePrompt(isbn, stage) : lookupPrompt(isbn) }]
-      })
-    });
-    if (!r.ok) {
-      let msg = 'Web search failed (' + r.status + ')';
-      try { const e = await r.json(); if (e.error && e.error.message) msg += ': ' + e.error.message; } catch (_) {}
-      throw new Error(msg);
-    }
-    const j = await r.json();
-    const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
-    return parseLookup(text) || false;
-  } finally { clearTimeout(t); }
-}
-
 // A record is trustworthy only if it has a real title and an author.
 const good = r => r && r.title && r.title.trim().length > 2 && r.authors;
 async function lookup(isbn) {
@@ -692,13 +541,154 @@ function retryPending(force) {
 }
 window.addEventListener('online', () => retryPending(false));
 
+/* ---------- Feel: haptics, ripples, back gesture ---------- */
+const ic = (n, st = '') => `<svg class="ic"${st ? ` style="${st}"` : ''} aria-hidden="true"><use href="#i-${n}"/></svg>`;
+let hapticsOn = (() => { try { return localStorage.getItem('haptics') !== '0'; } catch (_) { return true; } })();
+function buzz(pattern) { if (hapticsOn && navigator.vibrate) { try { navigator.vibrate(pattern); } catch (_) {} } }
+const haptic = { tick: () => buzz(5), click: () => buzz(9), confirm: () => buzz([10, 45, 16]), success: () => buzz([6, 34, 22]), heavy: () => buzz(26), error: () => buzz([20, 50, 20, 50, 20]) };
+document.addEventListener('pointerdown', e => {
+  const t = e.target.closest('.btn, .chip, .iconbtn, .efab, .sfab, .menu button, .match, .book');
+  if (!t || t.tagName === 'SELECT' || t.disabled) return;
+  if (!t.classList.contains('book')) haptic.tick();
+  t.classList.add('rp');
+  const r = t.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2.2, sp = document.createElement('span');
+  sp.className = 'rip'; sp.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  t.appendChild(sp); setTimeout(() => sp.remove(), 650);
+}, { passive: true });
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input.switch, select')) haptic.click(); });
+let lastY = 0;
+addEventListener('scroll', () => {
+  const y = scrollY; $('#appbar').classList.toggle('lift', y > 6);
+  $('#scanBtn').classList.toggle('compact', y > lastY && y > 140); lastY = y;
+}, { passive: true });
+// Android back gesture closes the sheet or the scanner instead of leaving the app
+let layers = 0, ignorePop = 0;
+function pushLayer() { try { history.pushState({ layer: ++layers }, ''); } catch (_) {} }
+function popLayer() { if (layers > 0) { layers--; ignorePop++; history.back(); } }
+addEventListener('popstate', () => {
+  if (ignorePop) { ignorePop--; return; }
+  if (layers > 0) layers--;
+  if ($('#sheetWrap').classList.contains('show')) closeSheet(true);
+  else if (scannerOpen) stopScanner(true);
+});
+
+/* ---------- Looking up pending books with Claude (export ISBNs, import what Claude finds, review) ---------- */
+const FIELDS_FOUND = [['title', 'Title'], ['subtitle', 'Subtitle'], ['authors', 'Author(s)'], ['publisher', 'Publisher'], ['year', 'Year'], ['pages', 'Pages'], ['language', 'Language'], ['subjects', 'Subjects']];
+const domainOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
+const pendingForClaude = () => books.filter(b => b.pending && b.isbn && !b.proposal);
+async function exportPending() {
+  const list = pendingForClaude();
+  if (!list.length) return toast('No pending books to look up');
+  closeSheet();
+  const data = { app: 'bookshelf', kind: 'pending-isbns', exported: new Date().toISOString(), count: list.length,
+    note: 'Look up each ISBN and return a Bookshelf "lookup-results" file.',
+    books: list.map(b => ({ isbn: b.isbn, ...(isPlaceholder(b) ? {} : { title: b.title }), ...(b.authors ? { authors: b.authors } : {}) })) };
+  const name = `bookshelf-pending-${stamp()}.json`, text = JSON.stringify(data, null, 1);
+  try {
+    const file = new File([text], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Pending books', text: `Please look up these ${list.length} ISBNs for my Bookshelf app and send back a lookup-results file.` });
+      haptic.confirm(); return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  download(name, text, 'application/json'); haptic.confirm();
+  toast(`Saved ${list.length} ISBNs. Send the file to Claude.`, 3500);
+}
+async function copyPending() {
+  const list = pendingForClaude(); if (!list.length) return toast('No pending books to look up');
+  const text = `Please look up these ISBNs for my Bookshelf app and send back a lookup-results file:\n` + list.map(b => b.isbn).join('\n');
+  try { await navigator.clipboard.writeText(text); closeSheet(); haptic.confirm(); toast(`Copied ${list.length} ISBNs. Paste them into Claude.`, 3500); }
+  catch (_) { openSheet(`<h2>Copy these ISBNs</h2><textarea class="f" rows="10" readonly>${esc(text)}</textarea><div class="actions"><button class="btn primary rp" onclick="closeSheet()">Done</button></div>`); }
+}
+const listText = v => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v == null ? '' : String(v));
+async function importResults(j) {
+  const res = Array.isArray(j) ? j : (j.results || j.books || []);
+  let added = 0, unknown = 0, notFound = 0;
+  for (const r of res) {
+    const n = normaliseIsbn(r && r.isbn || ''); if (!n) continue;
+    const b = books.find(x => x.isbn === n.isbn);
+    if (!b) { unknown++; continue; }
+    if (r.found === false || !r.title) { notFound++; continue; }
+    if (!b.pending && !isPlaceholder(b)) continue;          // already has details
+    b.proposal = { by: 'Claude', at: Date.now(), data: {
+      title: String(r.title).trim(), subtitle: listText(r.subtitle), authors: listText(r.authors), publisher: listText(r.publisher),
+      year: (String(r.year || '').match(/\d{4}/) || [''])[0], pages: String(r.pages || '').replace(/\D/g, ''), language: listText(r.language),
+      subjects: listText(r.subjects), description: listText(r.description), source: listText(r.source || r.source_url) } };
+    await putBook(b); added++;
+  }
+  await reload();
+  return { added, unknown, notFound };
+}
+function parsePastedJSON(t) {
+  t = String(t || '').trim(); const m = t.match(/[\[{][\s\S]*[\]}]/); if (!m) return null;
+  try { return JSON.parse(m[0]); } catch (_) { return null; }
+}
+async function afterImport(j) {
+  const r = await importResults(j);
+  if (!r.added) { haptic.error(); return toast(r.notFound ? `Claude couldn't find ${r.notFound} of them. They stay pending.` : 'Nothing new to review in that file.', 3500); }
+  haptic.success();
+  toast(`${r.added} book${r.added === 1 ? '' : 's'} ready for review` + (r.notFound ? ` · ${r.notFound} not found` : ''), 3500);
+  const first = books.find(b => b.proposal); if (first) showReview(first);
+}
+function importSheet() {
+  openSheet(`<h2>Import from Claude</h2>
+    <div class="lead">Choose the file Claude sent, or paste its reply. Nothing is saved until you review each book.</div>
+    <button class="btn tonal rp" id="imFile" style="width:100%">${ic('upload')}Choose file</button>
+    <label for="imText">Or paste Claude's reply</label>
+    <textarea class="f" id="imText" rows="5" placeholder='{"kind": "lookup-results", "results": [...]}'></textarea>
+    <div class="actions"><button class="btn text rp" id="imCancel">Cancel</button><button class="btn primary rp" id="imGo">Import</button></div>`);
+  $('#imCancel').onclick = closeSheet;
+  $('#imFile').onclick = () => $('#importInput').click();
+  $('#imGo').onclick = async () => {
+    const j = parsePastedJSON($('#imText').value);
+    if (!j) { haptic.error(); return toast('That text has no results in it'); }
+    await afterImport(j);
+  };
+}
+function showReview(b) {
+  const p = b.proposal; if (!p) return showForm(b, { heading: 'Edit book' });
+  const d = p.data || {}, waiting = books.filter(x => x.proposal).length;
+  const preview = { ...b, ...d, cover: b.cover || `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false` };
+  openSheet(`<div class="pager">REVIEW${waiting > 1 ? ` · ${waiting} WAITING` : ''}</div>
+    <h2>Save these details?</h2>
+    <div class="lead">Found by Claude${d.source ? ` on <a href="${esc(d.source)}" target="_blank" rel="noopener" style="color:var(--primary)">${esc(domainOf(d.source) || 'source')}</a>` : ''}. Check them against the book in your hand.</div>
+    <div class="preview">${coverHTML(preview)}<div style="min-width:0"><div class="btitle">${esc(d.title)}</div><div class="bauth">${esc(d.authors || '')}</div><div class="bsub">ISBN ${esc(b.isbn)}</div></div></div>
+    <table class="kv">${FIELDS_FOUND.filter(([k]) => d[k]).map(([k, l]) => `<tr><th>${l}</th><td>${esc(d[k])}</td></tr>`).join('')}</table>
+    ${d.description ? `<div class="desc">${esc(d.description)}</div>` : ''}
+    <div class="actions"><button class="btn danger rp" id="rvNo">Discard</button><span class="spacer"></span>
+      <button class="btn light rp" id="rvEdit">Edit</button><button class="btn primary rp" id="rvYes">${ic('check')}Save</button></div>
+    ${waiting > 1 ? `<div class="actions" style="margin-top:6px"><button class="btn text rp" id="rvAll">Save all ${waiting}</button></div>` : ''}`);
+  const merge = (x, dd) => {
+    const out = { ...x };
+    for (const [k] of FIELDS_FOUND) if (dd[k] && (!out[k] || (k === 'title' && isPlaceholder(out)))) out[k] = dd[k];
+    if (dd.description && !out.description) out.description = dd.description;
+    if (!out.cover && out.isbn) out.cover = `https://covers.openlibrary.org/b/isbn/${out.isbn}-M.jpg?default=false`;
+    out.pending = false; out.filledFrom = 'Claude'; out.sourceUrl = dd.source || '';
+    delete out.proposal; delete out.lookupError; out.updatedAt = Date.now(); return out;
+  };
+  const next = () => { const n = books.find(x => x.proposal && x.id !== b.id); if (n) showReview(n); else closeSheet(); };
+  $('#rvYes').onclick = async () => { const out = merge(b, d); await putBook(out); await reload(); haptic.confirm(); toast(`Saved “${out.title}”`); next(); };
+  $('#rvEdit').onclick = () => showForm(merge(b, d), { heading: 'Edit details' });
+  $('#rvNo').onclick = async () => { const cur = { ...b }; delete cur.proposal; await putBook(cur); await reload(); haptic.heavy(); toast('Discarded. The book stays pending.'); next(); };
+  const all = $('#rvAll');
+  if (all) all.onclick = () => {
+    all.textContent = `Tap again to save all ${waiting}`; haptic.heavy();
+    all.onclick = async () => {
+      for (const x of books.filter(y => y.proposal)) await putBook(merge(x, x.proposal.data || {}));
+      await reload(); haptic.success(); closeSheet(); toast(`Saved ${waiting} books`);
+    };
+  };
+}
+
 /* ---------- Rendering ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let filterStatus = '', query = '', sortBy = 'added';
 const STATUS_LABEL = { unread: 'Unread', reading: 'Reading', read: 'Read' };
 
+const dispTitle = b => isPlaceholder(b) && b.isbn ? 'Awaiting details' : (b.title || 'Untitled');
 function coverHTML(b, cls = 'cover') {
+  if (!b.cover && isPlaceholder(b) && b.isbn) return `<div class="${cls}">${ic('book', 'width:26px;height:26px;opacity:.8')}</div>`;
   const ch = (b.title || '').trim().charAt(0);
   const letter = /[\p{L}\p{N}]/u.test(ch) ? esc(ch.toUpperCase()) : '•';
   if (!b.cover) return `<div class="${cls}">${letter}</div>`;
@@ -709,7 +699,8 @@ function render() {
   const q = query.trim().toLowerCase();
   let list = books.filter(b => {
     if (filterStatus === 'lent' && !b.lentTo) return false;
-    if (filterStatus && filterStatus !== 'lent' && (b.status || 'unread') !== filterStatus) return false;
+    if (filterStatus === 'pending' && !(b.pending || b.proposal)) return false;
+    if (filterStatus && !['lent', 'pending'].includes(filterStatus) && (b.status || 'unread') !== filterStatus) return false;
     if (!q) return true;
     return [b.title, b.subtitle, b.authors, b.isbn, b.publisher, b.subjects, b.shelf, b.notes, b.lentTo, b.year]
       .some(v => String(v || '').toLowerCase().includes(q));
@@ -725,33 +716,46 @@ function render() {
   const n = books.length;
   $('#count').textContent = `${n} book${n === 1 ? '' : 's'}` + (list.length !== n ? ` · showing ${list.length}` : '');
   if (!n) {
-    $('#list').innerHTML = `<div class="empty"><b>Your shelf is empty</b>Tap <em>Scan book</em> and point the camera at the barcode on the back of a book. Title, author and cover are filled in for you.</div>`;
+    $('#list').innerHTML = `<div class="empty"><div class="badge">${ic('book')}</div><b>Your library awaits</b>Tap <b style="display:inline;font-size:inherit;font-weight:500">Scan</b> and hold a book's barcode in the frame.<br>Title, author and cover arrive on their own.</div>`;
     return;
   }
-  if (!list.length) { $('#list').innerHTML = `<div class="empty">No books match.</div>`; return; }
+  if (!list.length) { $('#list').innerHTML = `<div class="empty">Nothing matches that.</div>`; return; }
   $('#list').innerHTML = list.map(b => {
     const st = b.status || 'unread';
     const sub = [b.publisher, b.year, b.shelf && `Shelf: ${b.shelf}`].filter(Boolean).map(esc).join(' · ');
     return `<div class="book" data-id="${esc(b.id)}">
       ${coverHTML(b)}
       <div class="bmeta">
-        <div class="btitle">${esc(b.title || 'Untitled')}</div>
-        <div class="bauth">${esc(b.authors || 'Unknown author')}</div>
+        <div class="btitle">${esc(dispTitle(b))}</div>
+        <div class="bauth">${(isPlaceholder(b) && b.isbn ? 'ISBN ' + esc(b.isbn) : esc(b.authors || 'Unknown author'))}</div>
         ${sub ? `<div class="bsub">${sub}</div>` : ''}
         <div class="tags">
           <span class="tag ${st}">${STATUS_LABEL[st]}</span>
-          ${b.rating ? `<span class="tag">${'★'.repeat(b.rating)}</span>` : ''}
+          ${b.rating ? `<span class="tag">${ic('star', 'width:14px;height:14px')}${b.rating}</span>` : ''}
           ${+b.copies > 1 ? `<span class="tag">${+b.copies} copies</span>` : ''}
           ${b.lentTo ? `<span class="tag lent">Lent to ${esc(b.lentTo)}</span>` : ''}
-          ${running.has(b.id) ? `<span class="tag reading"><span class="spin"></span>Searching…</span>` : b.proposal ? `<span class="tag found">Review details</span>` : b.pending ? `<span class="tag reading">Details pending</span>` : ''}
+          ${running.has(b.id) ? `<span class="tag pending"><span class="spin" style="width:12px;height:12px;border-width:2px;margin-right:2px"></span>Checking</span>` : b.proposal ? `<span class="tag found">${ic('check', 'width:14px;height:14px')}Ready to review</span>` : b.pending ? `<span class="tag pending">${ic('clock', 'width:14px;height:14px')}Pending</span>` : ''}
         </div>
       </div></div>`;
   }).join('');
 }
 
 /* ---------- Sheet (pop-up panel) ---------- */
-function openSheet(html) { $('#sheet').innerHTML = html; $('#sheetWrap').classList.add('show'); $('#sheet').scrollTop = 0; }
-function closeSheet() { $('#sheetWrap').classList.remove('show'); $('#sheet').innerHTML = ''; if (resumeAfterSheet) { resumeAfterSheet = false; resumeScanning(); } }
+let sheetClearT = 0;
+function openSheet(html) {
+  clearTimeout(sheetClearT);
+  const wasOpen = $('#sheetWrap').classList.contains('show');
+  $('#sheet').innerHTML = html; $('#sheetWrap').classList.add('show'); $('#sheet').scrollTop = 0; document.body.classList.add('sheet-open');
+  if (!wasOpen) pushLayer();
+}
+function closeSheet(fromPop) {
+  if (!$('#sheetWrap').classList.contains('show')) return;
+  $('#sheetWrap').classList.remove('show'); document.body.classList.remove('sheet-open');
+  if (fromPop !== true) popLayer();
+  clearTimeout(sheetClearT);
+  sheetClearT = setTimeout(() => { if (!$('#sheetWrap').classList.contains('show')) $('#sheet').innerHTML = ''; }, 420);
+  if (resumeAfterSheet) { resumeAfterSheet = false; resumeScanning(); }
+}
 $('#backdrop').onclick = closeSheet;
 let resumeAfterSheet = false;
 
@@ -763,56 +767,7 @@ function toast(msg, ms = 2200) {
 const FIELDS = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'language', 'subjects',
   'shelf', 'status', 'rating', 'copies', 'lentTo', 'notes'];
 
-/* Manual helpers: search Amazon/Google/Flipkart, paste what you find, or match by title. */
-const SHOPS = [
-  ['Amazon.in', i => `https://www.amazon.in/s?k=${i}&i=stripbooks`],
-  ['Google', i => `https://www.google.com/search?q=ISBN+${i}`],
-  ['Flipkart', i => `https://www.flipkart.com/search?q=${i}`],
-  ['Bookswagon', i => `https://www.bookswagon.com/search-books/${i}`]
-];
-function toolsHTML(b) {
-  const i = esc(b.isbn || '');
-  return `<details class="tools"><summary>Fill in by hand instead</summary>
-    <div class="tl">Open a bookshop, copy the book's title (or the "Product details" block) and paste it here.</div>
-    ${i ? `<div class="row">${SHOPS.map(([n, u]) => `<a class="btn light small" target="_blank" rel="noopener" href="${u(i)}">${n} ↗</a>`).join('')}</div>` : ''}
-    <textarea class="f" id="pasteIn" rows="3" placeholder="Paste the title, the page title or link text, or the product details from Amazon / Flipkart"></textarea>
-    <div class="row"><button type="button" class="btn light small" id="pasteGo">Fill from pasted text</button>
-      <button type="button" class="btn light small" id="titleGo">Find by title &amp; author</button></div>
-    <div id="toolOut"></div></details>`;
-}
-const SHOP_TAIL = /\s*[-|:]\s*(Amazon\.in|Amazon\.com|Amazon|Flipkart(\.com)?|Bookswagon|Goodreads|Google Books)\b.*$/i;
-function parsePasted(raw) {
-  const t = String(raw || '').replace(/‎|‏/g, '').replace(/\r/g, '');
-  const out = {}; const lines = t.split('\n').map(x => x.trim()).filter(Boolean);
-  const field = re => { const m = t.match(re); return m ? m[1].trim().replace(/\s*;?\s*$/, '') : ''; };
-  // Amazon / Flipkart "Product details" style lines
-  out.publisher = field(/Publisher\s*[:‏]+\s*([^\n(;]+)/i);
-  out.year = (field(/Publisher\s*[:‏]+\s*[^\n]*\(([^)]*\d{4}[^)]*)\)/i).match(/\d{4}/) || field(/Publication date\s*[:‏]+\s*([^\n]+)/i).match(/\d{4}/) || [''])[0];
-  out.language = field(/Language\s*[:‏]+\s*([^\n;]+)/i);
-  out.pages = (field(/(?:Paperback|Hardcover|Print length|Number of Pages|Pages)\s*[:‏]+\s*([^\n]+)/i).match(/\d+/) || [''])[0];
-  out.authors = field(/Authors?\s*[:‏]+\s*([^\n]+)/i);
-  const isbnLine = field(/ISBN-?13\s*[:‏]+\s*([\d-]+)/i) || field(/ISBN\s*[:‏]+\s*([\dXx-]{10,17})/i);
-  if (isbnLine) { const n = normaliseIsbn(isbnLine); if (n) out.isbn = n.isbn; }
-  if (!out.authors) {                       // "by Name (Author), Name (Editor)"
-    const by = [...t.matchAll(/([A-Z][\w.'\- ]{2,60}?)\s*\((?:Author|Editor|Translator)\)/g)].map(m => m[1].replace(/^by\s+/i, '').trim());
-    if (by.length) out.authors = [...new Set(by)].join(', ');
-  }
-  // Title: first line that isn't a label, URL or price
-  let title = lines.find(l => !/^(https?:|www\.|₹|Rs\.?|\d|ISBN|Publisher|Language|Paperback|Hardcover|Item|Dimensions|Country|Best ?sellers|Customer|Reading age|Generic|Importer|Packer|Net Quantity|Print length|Edition)/i.test(l) && !/[:‏]\s*$/.test(l) && l.length > 2) || '';
-  let m;
-  if ((m = title.match(/^Buy\s+(.+?)\s+Book Online at Low Prices/i))) title = m[1];
-  else if ((m = title.match(/^(.+?)\s*:\s*Buy\s+.+?\s+by\s+(.+?)\s+at Low Price/i))) { title = m[1]; if (!out.authors) out.authors = m[2]; }
-  else if ((m = title.match(/^(.+?)\s*:\s*([^:]+?)\s*:\s*Amazon\.in\s*:\s*Books/i))) { title = m[1]; if (!out.authors) out.authors = m[2]; }
-  else if ((m = title.match(/^(.+?)\s+by\s+(.+?)\s*(?:[|\-]|$)/)) && !out.authors) { title = m[1]; out.authors = m[2].replace(SHOP_TAIL, ''); }
-  title = title.replace(/\s+[–-]?\s*(Paperback|Hardcover|Hardback|Kindle Edition|Mass Market Paperback|Board book)\b.*$/i, '')
-    .replace(/\s*\((English|Malayalam|Hindi|Tamil|Telugu|Kannada|Bengali|Marathi|Gujarati|Urdu|Sanskrit|Punjabi|Odia|Assamese)( Edition)?\)\s*$/i, '')
-    .replace(SHOP_TAIL, '').replace(/^Check out this (?:product|book) on \w+[:!]?\s*/i, '').replace(/\s*\((Paperback|Hardcover|Hardback)\)\s*$/i, '').trim();
-  const parts = title.split(/\s*:\s+/);
-  if (parts.length > 1 && parts[0].length > 2) { out.title = parts[0]; out.subtitle = parts.slice(1).join(': '); } else out.title = title;
-  out.authors = (out.authors || '').replace(/\s*\((Author|Editor|Translator)\)/gi, '').replace(/\s+and\s+/g, ', ').replace(/,\s*,/g, ',').trim();
-  Object.keys(out).forEach(k => { if (!out[k]) delete out[k]; });
-  return out;
-}
+/* Find by title: for books whose ISBN isn't indexed but the work is */
 async function searchByTitle(title, author) {
   const q = [`intitle:${title}`, author ? `inauthor:${author.split(',')[0]}` : ''].filter(Boolean).join('+');
   const [g, o] = await Promise.allSettled([
@@ -832,67 +787,51 @@ async function searchByTitle(title, author) {
   const seen = new Set();
   return res.filter(r => r.title && !seen.has((r.title + r.authors).toLowerCase()) && seen.add((r.title + r.authors).toLowerCase())).slice(0, 6);
 }
-function wireTools(b) {
-  const form = $('#bookForm'); if (!$('#pasteGo') || !form) return;
-  const fill = (d, overwrite) => {
-    for (const k of ['title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'subjects', 'language']) {
-      const el = form.elements[k]; if (!d[k]) continue;
-      if (el && (overwrite || !el.value.trim())) el.value = d[k];
-      else if (!el && k === 'language' && !b.language) b.language = d[k];
-    }
-    if (d.isbn && form.elements.isbn && !form.elements.isbn.value.trim()) form.elements.isbn.value = d.isbn;
-    if (d.cover) b.cover = d.cover;
-    if (d.description && !b.description) b.description = d.description;
-    b.filledFrom = d.from ? 'title match' : 'pasted';
-  };
-  $('#pasteGo').onclick = () => {
-    const d = parsePasted($('#pasteIn').value);
-    if (!d.title && !d.authors && !d.publisher) return toast('Nothing recognisable in the pasted text');
-    fill(d, true);
-    $('#toolOut').innerHTML = `<div class="bsub">Filled ${Object.keys(d).length} field(s). Check them${d.title && !(d.publisher && d.year) ? ', or tap "Find by title &amp; author" to complete the rest' : ''}, then save.</div>`;
-  };
-  $('#titleGo').onclick = async () => {
+function wireFind(b) {
+  const form = $('#bookForm'), btn = $('#titleGo'); if (!btn || !form) return;
+  btn.onclick = async () => {
     const title = form.elements.title.value.trim(), author = form.elements.authors.value.trim();
-    if (title.length < 3) return toast('Type or paste the title first');
-    $('#toolOut').innerHTML = '<div class="bsub"><span class="spin"></span>Searching by title…</div>';
-    let list = [];
-    try { list = await searchByTitle(title, author); } catch (_) {}
-    if (!list.length) { $('#toolOut').innerHTML = '<div class="bsub">No match by title either. Type the remaining details from the book.</div>'; return; }
-    $('#toolOut').innerHTML = `<div class="bsub">Tap the matching book (your scanned ISBN is kept):</div>` + list.map((r, k) =>
+    if (title.length < 3) { haptic.error(); return toast('Type the title first'); }
+    $('#toolOut').innerHTML = '<div class="bsub"><span class="spin"></span>Searching the catalogues…</div>';
+    let list = []; try { list = await searchByTitle(title, author); } catch (_) {}
+    if (!list.length) { $('#toolOut').innerHTML = '<div class="bsub">No match by title. Type the remaining details from the book.</div>'; return; }
+    $('#toolOut').innerHTML = `<div class="bsub" style="margin:8px 0 4px">Tap the matching book. Your ISBN is kept.</div>` + list.map((r, k) =>
       `<button type="button" class="match" data-k="${k}">${r.cover ? `<img src="${esc(r.cover)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
-       <span><b>${esc(r.title)}</b>${r.subtitle ? ': ' + esc(r.subtitle) : ''}<br>${esc(r.authors)}<br><small>${esc([r.publisher, r.year].filter(Boolean).join(', '))} · ${r.from}</small></span></button>`).join('');
+       <span><b style="font-weight:500">${esc(r.title)}</b>${r.subtitle ? ': ' + esc(r.subtitle) : ''}<br><span class="muted">${esc(r.authors)}</span><br><small class="muted">${esc([r.publisher, r.year].filter(Boolean).join(', '))} · ${r.from}</small></span></button>`).join('');
     document.querySelectorAll('#toolOut .match').forEach(el => el.onclick = () => {
-      const r = list[+el.dataset.k]; fill(r, false);
-      if (!form.elements.title.value.trim() || isPlaceholder({ ...b, title: form.elements.title.value })) form.elements.title.value = r.title;
-      $('#toolOut').innerHTML = `<div class="bsub">Details added from ${r.from}. Check them, then save.</div>`;
+      const r = list[+el.dataset.k];
+      for (const k of ['title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'subjects']) {
+        const f = form.elements[k]; if (f && r[k] && (!f.value.trim() || (k === 'title' && isPlaceholder({ ...b, title: f.value })))) f.value = r[k];
+      }
+      if (r.cover) b.cover = r.cover; if (r.description && !b.description) b.description = r.description; if (r.language && !b.language) b.language = r.language;
+      b.filledFrom = 'title match'; haptic.confirm();
+      $('#toolOut').innerHTML = `<div class="notice ok">Details added from ${r.from}. Check them, then save.</div>`;
     });
   };
 }
 
 function pendingNotice(b) {
   if (!b.pending) return '';
-  const why = b.lookupError ? `<br><small>${esc(b.lookupError)}</small>` : '';
-  return `<div class="notice">This ISBN isn't in the book catalogues yet (the app re-checks them by itself).${b.webSearched ? ' Google and Amazon were last searched ' + new Date(b.webSearched).toLocaleDateString() + '.' : ''}${why}
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary small" id="webNow">Search Google &amp; Amazon</button></div></div>`;
+  return `<div class="notice warn">Not in the book catalogues yet; Bookshelf keeps checking on its own. To look it up now, type the title below and tap <b>Find by title</b>, or use <b>Menu › Look up with Claude</b>.</div>`;
 }
 function formHTML(b, { heading, lead, notice, isNew, tools }) {
   const v = k => esc(k === 'title' && isPlaceholder(b) ? '' : (b[k] ?? ''));
   if (!notice) notice = pendingNotice(b);
-  const src = ['Google search', 'Amazon', 'a web search'].includes(b.filledFrom) ? `<div class="bsub">Filled in from ${esc(b.filledFrom)}${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : b.filledFrom === 'title match' ? `<div class="bsub">Details matched by title. Please check the edition.</div>` : b.filledFrom === 'web search' ? `<div class="bsub">Filled in automatically by web search${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}. Please check.</div>` : '';
+  const src = b.filledFrom === 'Claude' ? `<div class="bsub">Details found by Claude${b.sourceUrl ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener">source</a>` : ''}</div>` : b.filledFrom === 'title match' ? `<div class="bsub">Details matched by title. Please check the edition.</div>` : '';
   const opt = (val, label, cur) => `<option value="${val}" ${String(cur) === String(val) ? 'selected' : ''}>${label}</option>`;
   return `
     <h2>${esc(heading)}</h2>${lead ? `<div class="lead">${lead}</div>` : ''}
     ${notice || ''}
-    ${(b.pending || tools) ? toolsHTML(b) : ''}
     <div class="preview">${coverHTML(b)}
       <div style="min-width:0">
-        <div class="btitle">${esc(b.title || 'Untitled')}</div>
+        <div class="btitle">${esc(dispTitle(b))}</div>
         <div class="bauth">${esc(b.authors || '')}</div>
         ${b.isbn ? `<div class="bsub">ISBN ${esc(b.isbn)}</div>` : ''}
         ${src}
         ${b.description ? `<div class="desc">${esc(b.description)}</div>` : ''}
       </div></div>
     <form id="bookForm" autocomplete="off">
+      ${(b.pending || tools || isPlaceholder(b)) ? `<div class="row" style="justify-content:flex-start;margin:4px 0 0"><button type="button" class="btn tonal rp" id="titleGo">${ic('search')}Find by title</button></div><div id="toolOut"></div>` : ''}
       <label>Title</label><input class="f" name="title" value="${v('title')}" placeholder="Title from the cover">
       <label>Subtitle</label><input class="f" name="subtitle" value="${v('subtitle')}">
       <label>Author(s)</label><input class="f" name="authors" value="${v('authors')}" placeholder="Separate with commas">
@@ -915,9 +854,9 @@ function formHTML(b, { heading, lead, notice, isNew, tools }) {
       <label>Notes</label><textarea class="f" name="notes">${v('notes')}</textarea>
       <datalist id="shelves">${[...new Set(books.map(x => x.shelf).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join('')}</datalist>
       <div class="actions">
-        ${isNew ? '' : `<button type="button" class="btn danger small" id="delBtn">Delete</button>`}
-        <button type="button" class="btn light small" id="cancelBtn">Cancel</button>
-        <button type="submit" class="btn primary small">${isNew ? 'Save to shelf' : 'Save changes'}</button>
+        ${isNew ? '' : `<button type="button" class="btn danger rp" id="delBtn">Delete</button>`}<span class="spacer"></span>
+        <button type="button" class="btn text rp" id="cancelBtn">Cancel</button>
+        <button type="submit" class="btn primary rp">${ic('check')}${isNew ? 'Add to library' : 'Save'}</button>
       </div>
     </form>`;
 }
@@ -926,9 +865,7 @@ function showForm(b, opts) {
   b = { ...b };                       // edits stay local until saved
   openSheet(formHTML(b, opts));
   $('#cancelBtn').onclick = closeSheet;
-  wireTools(b);
-  const wn = $('#webNow');
-  if (wn) wn.onclick = () => { if (searchReady()) runWebSearch(b.id); else askWebSearch(b); };
+  wireFind(b);
   $('#bookForm').onsubmit = async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -942,13 +879,13 @@ function showForm(b, opts) {
     out.updatedAt = Date.now();
     if (!out.addedAt) out.addedAt = Date.now();
     await saveBook(out);
-    toast(opts.isNew ? `Saved “${out.title}”` : 'Changes saved');
+    haptic.confirm(); toast(opts.isNew ? `Added “${out.title}”` : 'Saved');
     closeSheet();
   };
   const del = $('#delBtn');
   if (del) del.onclick = () => {
-    del.textContent = 'Tap again to delete';
-    del.onclick = async () => { await delBook(b.id); await reload(); toast('Book deleted'); closeSheet(); };
+    del.textContent = 'Tap again to delete'; haptic.heavy();
+    del.onclick = async () => { await delBook(b.id); await reload(); haptic.heavy(); toast('Removed from your library'); closeSheet(); };
   };
 }
 
@@ -963,17 +900,17 @@ async function handleIsbn(raw, source) {
   if (busy) return; busy = true;
   try {
     const n = normaliseIsbn(raw);
-    if (!n) { setStatus('That code is not a valid ISBN. Try again.'); return; }
-    if (navigator.vibrate) navigator.vibrate(60);
+    if (!n) { haptic.error(); setStatus('That code isn\'t an ISBN. Try again.'); return; }
+    haptic.success();
     const existing = books.find(b => b.isbn === n.isbn);
     if (existing) {
       pauseScanning(); resumeAfterSheet = scannerOpen;
       openSheet(`<h2>Already on your shelf</h2>
         <div class="preview">${coverHTML(existing)}<div><div class="btitle">${esc(existing.title)}</div>
         <div class="bauth">${esc(existing.authors)}</div><div class="bsub">${+existing.copies || 1} cop${(+existing.copies || 1) > 1 ? 'ies' : 'y'} recorded</div></div></div>
-        <div class="actions"><button class="btn light small" id="openEx">View / edit</button>
-        <button class="btn primary small" id="addCopy">Add another copy</button>
-        <button class="btn light small" id="skipEx">Skip</button></div>`);
+        <div class="actions"><button class="btn light rp" id="openEx">View / edit</button>
+        <button class="btn primary rp" id="addCopy">Add another copy</button>
+        <button class="btn light rp" id="skipEx">Skip</button></div>`);
       $('#skipEx').onclick = closeSheet;
       $('#openEx').onclick = () => { resumeAfterSheet = false; stopScanner(); showForm(existing, { heading: 'Edit book' }); };
       $('#addCopy').onclick = async () => { existing.copies = (+existing.copies || 1) + 1; existing.updatedAt = Date.now(); await saveBook(existing); toast('Copy added'); closeSheet(); };
@@ -986,7 +923,7 @@ async function handleIsbn(raw, source) {
     if (res.found && res.complete && $('#quickMode').checked && scannerOpen) {
       const b = { ...base, ...res.data, addedAt: Date.now(), updatedAt: Date.now() };
       await saveBook(b);
-      setStatus(`✓ Saved “${esc(b.title)}”. Scan the next book.`, true);
+      haptic.confirm(); setStatus(`Added “${esc(b.title)}”. Ready for the next one.`, true);
       setTimeout(resumeScanning, 1200);
       return 'keepbusy';
     }
@@ -1000,12 +937,12 @@ async function handleIsbn(raw, source) {
         if (scannerOpen) { setStatus(msg); setTimeout(resumeScanning, 2200); return 'keepbusy'; }
         closeSheet(); toast(msg, 4000); return;
       }
-      if (scannerOpen && $('#quickMode').checked) {
-        setStatus('Not in the book catalogues. Saved as pending: search Google & Amazon later from the Menu.');
-        setTimeout(resumeScanning, 2600); return 'keepbusy';
+      haptic.click();
+      if (scannerOpen) {
+        setStatus('Not in the catalogues yet. Saved to Pending.');
+        setTimeout(resumeScanning, 2200); return 'keepbusy';
       }
-      if (scannerOpen) stopScanner();
-      askWebSearch(b);
+      showForm(b, { heading: 'Add the details', lead: 'This ISBN isn\'t in the book catalogues yet. It\'s saved to Pending; add what you can from the book.' });
       return;
     }
     resumeAfterSheet = scannerOpen && $('#quickMode').checked;
@@ -1013,12 +950,10 @@ async function handleIsbn(raw, source) {
     let notice = '';
     if (!n.isBook) notice = `<div class="notice">This barcode does not look like a book ISBN (it doesn't start with 978/979). It may be a price sticker. Check the code below.</div>`;
     if (res.found && !res.complete) notice += `<div class="notice">Only partial details were found online (no author or an odd title). Please check and complete them.</div>`;
-    if (!res.found) notice += res.offline
-      ? `<div class="notice err">Couldn't reach the book databases (no internet?). Fill in the details yourself, or try again later.</div>`
-      : `<div class="notice">This ISBN isn't in any of the book catalogues the app checks. Many Indian and regional titles aren't listed.</div>`;
+    if (!res.found && res.offline) notice += `<div class="notice err">Couldn't reach the book catalogues (no internet?). Fill in the details yourself, or try again later.</div>`;
     showForm({ ...base, ...(res.data || {}) }, {
-      heading: res.found && res.complete ? 'Book found' : 'Add book details', isNew: true, notice, tools: !(res.found && res.complete),
-      lead: res.found ? 'Check the details, add shelf and status, then save.' : ''
+      heading: res.found && res.complete ? 'Found it' : 'Add book details', isNew: true, notice, tools: !(res.found && res.complete),
+      lead: res.found ? 'Check the details, add a shelf and status, then save.' : ''
     });
   } finally {
     busy = false;
@@ -1114,8 +1049,8 @@ function photoIsbnSheet() {
   openSheet(`<h2>Photograph the ISBN</h2>
     <div class="lead">For books without a barcode. Open to the copyright page (usually the back of the title page) and take a close, sharp photo of the line that says <b>ISBN</b>.</div>
     <div id="ocrOut"></div>
-    <div class="actions"><button class="btn light small" id="ocrCancel">Cancel</button>
-    <button class="btn primary small" id="ocrShoot">📷 Take photo</button></div>
+    <div class="actions"><button class="btn light rp" id="ocrCancel">Cancel</button>
+    <button class="btn primary rp" id="ocrShoot">${ic('camera')}Take photo</button></div>
     <input type="file" id="ocrInput" accept="image/*" capture="environment" hidden>`);
   $('#ocrCancel').onclick = closeSheet;
   $('#ocrShoot').onclick = () => $('#ocrInput').click();
@@ -1126,16 +1061,16 @@ function photoIsbnSheet() {
     $('#ocrShoot').disabled = true;
     try {
       const hits = await readIsbnFromPhoto(f, status);
-      $('#ocrShoot').disabled = false; $('#ocrShoot').textContent = '📷 Take another photo';
+      $('#ocrShoot').disabled = false; $('#ocrShoot').innerHTML = ic('camera') + 'Take another photo';
       if (!hits.length) {
         out.innerHTML = `<div class="notice err">No ISBN could be read. Try again closer, in good light, holding the phone steady and level with the page. You can also type the number instead.</div>
-          <div class="actions" style="justify-content:flex-start"><button class="btn light small" id="ocrType">Type it instead</button></div>`;
+          <div class="actions" style="justify-content:flex-start"><button class="btn light rp" id="ocrType">Type it instead</button></div>`;
         $('#ocrType').onclick = manualEntry;
         return;
       }
       if (hits.length === 1) { out.innerHTML = `<div class="notice">Read ISBN <b>${hits[0].isbn}</b>. Looking it up…</div>`; await handleIsbn(hits[0].isbn, 'ocr'); return; }
       out.innerHTML = `<div class="notice">Several ISBNs on this page (often one per edition). Tap the one for <b>your</b> copy:</div>` +
-        hits.map(h => `<button class="btn light small" style="display:block;width:100%;text-align:left;margin:6px 0" data-isbn="${h.isbn}">
+        hits.map(h => `<button class="btn light rp" style="display:block;width:100%;text-align:left;margin:6px 0" data-isbn="${h.isbn}">
           <b>${h.isbn}</b>${h.label ? ` <span class="muted">· ${esc(h.label)}</span>` : ''}</button>`).join('');
       out.querySelectorAll('[data-isbn]').forEach(b => b.onclick = () => handleIsbn(b.dataset.isbn, 'ocr'));
     } catch (err) {
@@ -1154,7 +1089,7 @@ async function openScanner() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     toast('Camera needs the app to be opened from an https:// address.', 3500); return;
   }
-  scannerOpen = true; $('#scanner').classList.add('show'); setStatus('Starting camera…');
+  scannerOpen = true; $('#scanner').classList.add('show'); pushLayer(); setStatus('Starting camera…');
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
@@ -1229,8 +1164,9 @@ async function onCode(code) {
   if (scannerOpen && !$('#sheetWrap').classList.contains('show')) setTimeout(resumeScanning, 900);
 }
 function pauseScanning() { scanning = false; if (zxingControls) { zxingControls.stop(); zxingControls = null; } }
-function stopScanner() {
-  pauseScanning(); scannerOpen = false;
+function stopScanner(fromPop) {
+  if (scannerOpen && fromPop !== true) popLayer();
+  pauseScanning(); scannerOpen = false; $('#torchBtn').classList.remove('on');
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; track = null; torchOn = false;
   $('#scanner').classList.remove('show');
@@ -1238,7 +1174,7 @@ function stopScanner() {
 $('#scanBtn').onclick = openScanner;
 $('#closeScan').onclick = stopScanner;
 $('#torchBtn').onclick = () => {
-  if (!track) return; torchOn = !torchOn;
+  if (!track) return; torchOn = !torchOn; $('#torchBtn').classList.toggle('on', torchOn);
   track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => toast('Light not available'));
 };
 try { $('#quickMode').checked = localStorage.getItem('quick') === '1'; } catch (_) {}
@@ -1270,12 +1206,12 @@ function manualEntry() {
   const wasOpen = scannerOpen; if (wasOpen) stopScanner();
   openSheet(`<h2>Book without a barcode?</h2>
     <div class="lead">Hardbacks often print the ISBN inside, on the copyright page. Photograph it, or type it below.</div>
-    <div class="actions" style="justify-content:flex-start;margin:0 0 6px"><button type="button" class="btn primary small" id="toPhoto">📷 Photograph the ISBN page</button></div>
+    <div class="actions" style="justify-content:flex-start;margin:0 0 6px"><button type="button" class="btn tonal rp" id="toPhoto">${ic('camera')}Photograph the ISBN page</button></div>
     <label>Or type the ISBN</label>
     <form id="isbnForm"><input class="f" id="isbnIn" inputmode="numeric" placeholder="978…" autofocus>
     <div id="isbnErr"></div>
-    <div class="actions"><button type="button" class="btn light small" id="noIsbn">Book has no ISBN</button>
-    <button type="submit" class="btn primary small">Look up</button></div></form>`);
+    <div class="actions"><button type="button" class="btn light rp" id="noIsbn">Book has no ISBN</button>
+    <button type="submit" class="btn primary rp">Look up</button></div></form>`);
   $('#toPhoto').onclick = photoIsbnSheet;
   $('#noIsbn').onclick = () => showForm({ id: 'b' + Date.now().toString(36), status: 'unread', copies: 1 }, { heading: 'Add a book', isNew: true });
   $('#isbnForm').onsubmit = async e => {
@@ -1320,105 +1256,60 @@ function toCSV() {
   return '﻿' + head.join(',') + '\n' + rows.join('\n');
 }
 $('#menuBtn').onclick = () => {
-  openSheet(`<h2>Menu</h2><div class="lead">${books.length} books stored on this phone.</div>
-    <div class="menu">
-      <button id="mCsv">Export catalogue as CSV (opens in Excel / Google Sheets)</button>
-      <button id="mBackup">Download full backup (.json)</button>
-      <button id="mRestore">Restore from backup…</button>
-      ${books.some(b => b.proposal) ? `<button id="mReview">Review details found for ${books.filter(b => b.proposal).length} book(s)</button>` : ''}
-      ${books.some(b => b.pending && b.isbn && !b.proposal) ? `<button id="mRetry">Search Google &amp; Amazon for ${books.filter(b => b.pending && b.isbn && !b.proposal).length} pending book(s)</button>` : ''}
-      <button id="mWeb">Search settings (Google / Amazon): ${searchReady() ? '<b>Ready</b>' : 'Not set up'}</button>
-      <button id="mAdd">Add a book without ISBN</button>
-      <button id="mAbout">About &amp; tips</button>
+  const pend = pendingForClaude().length, prop = books.filter(b => b.proposal).length;
+  openSheet(`<h2>Bookshelf</h2><div class="lead">${books.length} book${books.length === 1 ? '' : 's'} on this phone${pend ? ` · ${pend} pending` : ''}</div>
+    ${pend || prop ? `<h3>Pending books</h3><div class="menu">
+      ${prop ? `<button id="mReview" class="hl">${ic('fact')}<span>Review found details<small>${prop} book${prop === 1 ? '' : 's'} waiting for your approval</small></span></button>` : ''}
+      ${pend ? `<button id="mExport" class="hl">${ic('sparkle')}<span>Look up with Claude<small>Share ${pend} pending ISBN${pend === 1 ? '' : 's'} as a file</small></span></button>
+      <button id="mCopy">${ic('table')}<span>Copy ISBN list<small>To paste into a Claude chat</small></span></button>` : ''}
+      <button id="mImport">${ic('upload')}<span>Import from Claude<small>The file or reply Claude sends back</small></span></button>
+    </div>` : ''}
+    <h3>Library</h3><div class="menu">
+      <button id="mAdd">${ic('add')}<span>Add a book without an ISBN</span></button>
+      <button id="mCsv">${ic('table')}<span>Export as spreadsheet<small>CSV for Excel or Google Sheets</small></span></button>
+      <button id="mBackup">${ic('download')}<span>Download backup</span></button>
+      <button id="mRestore">${ic('upload')}<span>Restore from backup</span></button>
     </div>
-    <div class="actions"><button class="btn light small" id="mClose">Close</button></div>`);
-  $('#mClose').onclick = closeSheet;
-  $('#mCsv').onclick = () => { if (!books.length) return toast('Nothing to export yet'); download(`bookshelf-${stamp()}.csv`, toCSV(), 'text/csv;charset=utf-8'); toast('CSV downloaded'); };
-  $('#mBackup').onclick = () => { download(`bookshelf-backup-${stamp()}.json`, JSON.stringify({ app: 'bookshelf', version: 1, exported: new Date().toISOString(), books }, null, 1), 'application/json'); toast('Backup downloaded'); };
-  $('#mRestore').onclick = () => $('#importInput').click();
+    <h3>Preferences</h3><div class="menu">
+      <label class="toggle"><span style="display:flex;align-items:center;gap:16px">${ic('vibrate', 'color:var(--on-surface-variant)')}Haptic feedback</span><input type="checkbox" class="switch" id="mHaptics" ${hapticsOn ? 'checked' : ''}></label>
+      <button id="mAbout">${ic('info')}<span>About</span></button>
+    </div>`);
   if ($('#mReview')) $('#mReview').onclick = () => showReview(books.find(b => b.proposal));
-  if ($('#mRetry')) $('#mRetry').onclick = () => {
-    const ids = books.filter(b => b.pending && b.isbn && !b.proposal).map(b => b.id);
-    openSheet(`<h2>Search Google and Amazon?</h2>
-      <div class="lead">For ${ids.length} pending book(s): Google search first, then Amazon for any not found.</div>
-      <div class="bsub">Only the ISBNs are sent. Nothing is saved until you review each book; books with results are marked "Review details".</div>
-      ${searchReady() ? '' : setupHTML()}
-      <div class="actions"><button class="btn light small" id="bNo">Cancel</button><button class="btn primary small" id="bYes" ${searchReady() ? '' : 'disabled'}>Search ${ids.length}</button></div>`);
-    $('#bNo').onclick = closeSheet;
-    $('#bYes').onclick = () => { closeSheet(); runBatch(ids); };
-    wireSetup(() => { $('#bYes').disabled = false; });
-  };
-  $('#mWeb').onclick = webSearchSheet;
+  if ($('#mExport')) $('#mExport').onclick = exportPending;
+  if ($('#mCopy')) $('#mCopy').onclick = copyPending;
+  if ($('#mImport')) $('#mImport').onclick = importSheet;
+  $('#mHaptics').onchange = e => { hapticsOn = e.target.checked; try { localStorage.setItem('haptics', hapticsOn ? '1' : '0'); } catch (_) {} if (hapticsOn) haptic.confirm(); };
+  $('#mCsv').onclick = () => { if (!books.length) return toast('Nothing to export yet'); download(`bookshelf-${stamp()}.csv`, toCSV(), 'text/csv;charset=utf-8'); haptic.confirm(); toast('Spreadsheet downloaded'); };
+  $('#mBackup').onclick = () => { download(`bookshelf-backup-${stamp()}.json`, JSON.stringify({ app: 'bookshelf', version: 1, exported: new Date().toISOString(), books }, null, 1), 'application/json'); haptic.confirm(); toast('Backup downloaded'); };
+  $('#mRestore').onclick = () => $('#importInput').click();
   $('#mAdd').onclick = () => showForm({ id: 'b' + Date.now().toString(36), status: 'unread', copies: 1 }, { heading: 'Add a book', isNew: true });
-  $('#mAbout').onclick = () => openSheet(`<h2>About &amp; tips</h2><div class="desc" style="max-height:none">
-    <p>Book details come from Open Library, Google Books, Harvard Library, the Internet Archive, the Library of Congress and Crossref. If none has the book, the app offers to search Google and then Amazon (set up once in Menu → Search settings). It asks before searching and before saving anything it finds. On Android you can also share an Amazon or Flipkart page straight to Bookshelf.</p><p>Your catalogue is stored only on this phone, in Chrome.</p>
-    <p><b>Back up regularly</b> (Menu → Download full backup). Clearing Chrome's site data or uninstalling Chrome will erase the catalogue; a backup file restores it.</p>
-    <p><b>Scanning tips:</b> hold the barcode flat inside the frame, about 15–20 cm away; use ⚡ Light in dim rooms. Quick mode saves each book instantly so you can scan a whole shelf, then edit shelf and status later.</p>
-    <p>Books without an ISBN (old or locally printed) can be added by hand from the menu.</p></div>
-    <div class="actions"><button class="btn light small" onclick="document.getElementById('backdrop').click()">Close</button></div>`);
+  $('#mAbout').onclick = () => openSheet(`<h2>About Bookshelf</h2><div class="desc" style="max-height:none;font-size:15px">
+    <p>Scan a barcode and the details arrive from Open Library, Google Books, Harvard Library, the Internet Archive, the Library of Congress and Crossref. Your library lives only on this phone.</p>
+    <p><b>Pending books</b> are the ones no catalogue knows yet. Bookshelf keeps checking for them. To fill them in, use <b>Look up with Claude</b>, send the file to Claude, then <b>Import from Claude</b> and approve each book.</p>
+    <p><b>Back up now and then.</b> Clearing Chrome's site data erases the library; a backup brings it back.</p>
+    <p><b>Scanning:</b> hold the barcode flat in the frame, about a hand's length away. Use the torch in dim light. Quick mode adds each book instantly, so a whole shelf takes minutes.</p></div>
+    <div class="actions"><button class="btn primary rp" id="abClose">Done</button></div>`);
+  setTimeout(() => { const a = $('#abClose'); }, 0);
 };
-function webSearchSheet() {
-  openSheet(`<h2>Search settings</h2>
-    <div class="desc" style="max-height:none">For books that aren't in the book catalogues, the app can search <b>Google</b> for the ISBN and then <b>Amazon</b>. It always asks before searching, and again before saving what it found.</div>
-    <h3 style="margin:14px 0 4px">Google search (recommended)</h3>
-    <div class="desc" style="max-height:none">Uses a free Google Gemini API key from Google AI Studio. Gemini runs the Google search and reads the results. Google gives a monthly allowance of free searches; the key stays on this phone.</div>
-    ${setupHTML()}
-    ${getGemini() ? '<div class="actions"><button class="btn light small" id="gOff">Remove Google key</button></div>' : ''}
-    ${puterWanted() ? '<div class="actions"><button class="btn light small" id="pOff">Sign out of Puter search</button></div>' : ''}
-    <details style="margin-top:14px"><summary>Advanced: Claude API key (paid)</summary>
-      <label>Claude API key</label><input class="f" id="keyIn" type="password" placeholder="sk-ant-…" value="${esc(getKey())}" autocomplete="off">
-      <div class="actions">${getKey() ? '<button class="btn light small" id="keyOff">Remove key</button>' : ''}<button class="btn light small" id="keySave">Save key</button></div>
-    </details>
-    <div class="actions"><button class="btn light small" id="wsClose">Close</button></div>`);
-  $('#wsClose').onclick = closeSheet;
-  wireSetup(() => toast('Ready. The app will ask before each search.', 3000));
-  if ($('#gOff')) $('#gOff').onclick = () => { try { localStorage.removeItem('geminiKey'); } catch (_) {} closeSheet(); toast('Google key removed'); };
-  if ($('#pOff')) $('#pOff').onclick = () => { try { localStorage.removeItem('puterOn'); } catch (_) {} closeSheet(); toast('Puter search turned off'); };
-  if ($('#keyOff')) $('#keyOff').onclick = () => { try { localStorage.removeItem('aiKey'); } catch (_) {} closeSheet(); toast('Key removed'); };
-  $('#keySave').onclick = () => {
-    const k = $('#keyIn').value.trim();
-    try { k ? localStorage.setItem('aiKey', k) : localStorage.removeItem('aiKey'); } catch (_) {}
-    closeSheet(); toast(k ? 'Key saved' : 'Key removed');
-  };
-}
-
-/* ---------- Shared from Amazon / Flipkart / Chrome (Android share menu) ---------- */
-function handleShare() {
-  const u = new URL(location.href); if (!['title', 'text', 'url'].some(k => u.searchParams.has(k))) return;
-  const shared = ['title', 'text', 'url'].map(k => u.searchParams.get(k) || '').filter(Boolean).join('\n');
-  history.replaceState(null, '', location.pathname);
-  if (!shared.trim()) return;
-  const d = parsePasted(shared);
-  const pend = books.filter(b => b.pending || isPlaceholder(b)).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 8);
-  openSheet(`<h2>Add shared details</h2>
-    <div class="lead">From the shared page: <b>${esc(d.title || 'no title found')}</b>${d.authors ? ' by ' + esc(d.authors) : ''}</div>
-    ${pend.length ? '<div class="bsub">Which book is this?</div>' + pend.map(b => `<button type="button" class="match" data-id="${b.id}">${coverHTML(b)}<span><b>${esc(isPlaceholder(b) ? 'Unknown book' : b.title)}</b><br><small>ISBN ${esc(b.isbn || '–')}</small></span></button>`).join('') : ''}
-    <div class="actions"><button class="btn light small" id="shCancel">Cancel</button><button class="btn primary small" id="shNew">Add as a new book</button></div>`);
-  $('#shCancel').onclick = closeSheet;
-  const open = b => { closeSheet(); showForm(b, { heading: 'Check the details', isNew: !books.some(x => x.id === b.id), tools: true });
-    $('#pasteIn').value = shared; $('#pasteGo').click(); };
-  $('#shNew').onclick = () => open({ id: 'b' + Date.now().toString(36), status: 'unread', copies: 1, isbn: d.isbn || '' });
-  document.querySelectorAll('#sheet .match').forEach(el => el.onclick = () => open(books.find(b => b.id === el.dataset.id)));
-}
-
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#abClose')) closeSheet(); });
 $('#importInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try {
-    const j = JSON.parse(await f.text());
-    const list = Array.isArray(j) ? j : j.books;
-    if (!Array.isArray(list)) throw new Error('bad');
-    let added = 0, updated = 0;
-    for (const b of list) {
-      if (!b || !b.id) continue;
-      books.some(x => x.id === b.id) ? updated++ : added++;
-      await putBook(b);
-    }
-    await reload(); closeSheet(); toast(`Restored: ${added} added, ${updated} updated`, 3000);
-  } catch (_) { toast('That file is not a Bookshelf backup', 3000); }
+  let j; try { j = JSON.parse(await f.text()); } catch (_) { j = parsePastedJSON(await f.text()); }
+  if (!j) { haptic.error(); return toast('That file could not be read', 3000); }
+  if (Array.isArray(j.results) || j.kind === 'lookup-results') return afterImport(j);
+  const list = Array.isArray(j) ? j : j.books;
+  if (!Array.isArray(list) || !list.some(b => b && b.id)) { haptic.error(); return toast('That file is not a Bookshelf backup', 3000); }
+  let added = 0, updated = 0;
+  for (const b of list) {
+    if (!b || !b.id) continue;
+    books.some(x => x.id === b.id) ? updated++ : added++;
+    await putBook(b);
+  }
+  await reload(); closeSheet(); haptic.success(); toast(`Restored: ${added} added, ${updated} updated`, 3000);
 };
 
 /* ---------- Start ---------- */
-reload().then(() => { handleShare(); retryPending(false); }).catch(() => { $('#list').innerHTML = '<div class="empty"><b>Storage unavailable</b>This browser is blocking local storage (private/incognito mode?).</div>'; });
+reload().then(() => retryPending(false)).catch(() => { $('#list').innerHTML = '<div class="empty"><b>Storage unavailable</b>This browser is blocking local storage (private/incognito mode?).</div>'; });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
